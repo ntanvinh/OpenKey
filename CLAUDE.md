@@ -45,3 +45,4 @@ These are identifiers or file names that must not move, they are not the name of
 
 ## Release notes follow the code
 - When a user-visible commit lands after `marketing/releases/notes/<version>.md` and the `CHANGELOG.md` entry were written, and that version is not released yet, add it to both (en-US and vi) in the same commit and update the date. Check `git log` since the notes commit and `git status` before every deploy.
+- Untracked or modified user-visible code (new files under `Sources/`, a changed `AppDelegate.m`) counts as a landed commit: add its bullet to the notes and CHANGELOG before the deploy, and set both dates (notes front matter, CHANGELOG heading) to the deploy day.

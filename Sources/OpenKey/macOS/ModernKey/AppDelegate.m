@@ -37,6 +37,7 @@
 #import "AIOllamaInstaller.h"
 #import "AIOllamaRuntime.h"
 #import "WordRestore.h"
+#import "EnglishField.h"
 
 AppDelegate* appDelegate;
 extern void OnTableCodeChange(void);
@@ -188,6 +189,7 @@ extern bool convertToolDontAlertWhenCompleted;
     dispatch_async(dispatch_get_main_queue(), ^{
         [LegacyOpenKey resolveConflictIfRunning];
         [self startKeyboardHook];
+        [EnglishField frontApplicationDidChange]; //VAir may already be in front, its address field focused
         
         NSInteger showui = [[NSUserDefaults standardUserDefaults] integerForKey:@"ShowUIOnStartup"];
         if (showui == 1) {
@@ -216,6 +218,7 @@ extern bool convertToolDontAlertWhenCompleted;
 }
 
 - (void)applicationWillTerminate:(NSNotification *)aNotification {
+    [EnglishField stop]; //the saved language stays the person's, not the one VAir's address field asked for
     // give the keyboard back if macOS' input source was standing in for OpenKey
     [OpenKeyManager stopEventTap];
     [SuggestionController stop];
@@ -440,9 +443,12 @@ extern bool convertToolDontAlertWhenCompleted;
 }
 
 -(void)activeAppChanged: (NSNotification*)note {
+    //an English field gives Vietnamese back first, so Smart Switch Key never takes the next app for an English one
+    [EnglishField frontApplicationWillChange];
     if (vUseSmartSwitchKey && [OpenKeyManager isInited]) {
         OnActiveAppChanged();
     }
+    [EnglishField frontApplicationDidChange];
 }
 
 -(void)registerSupportedNotification {

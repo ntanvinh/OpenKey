@@ -361,6 +361,20 @@ extern "C" {
             saveSmartSwitchKeyData();
         }
     }
+
+    //An English field (VAir Browser's address field, see EnglishField) took Vietnamese away or gives it back: the language changes
+    //as it does on an application change, without being remembered for the application (Smart Switch Key keeps the person's choice).
+    void SetLanguageQuietly(int language) {
+        if (vLanguage == language)
+            return;
+        vLanguage = language;
+        //onImputMethodChanged turns the saved language over: it is the other one, unless a stale value lingers
+        if ([[NSUserDefaults standardUserDefaults] integerForKey:@"InputMethod"] != language)
+            [appDelegate onImputMethodChanged:NO];
+        startNewSession();
+        [SuggestionController reset];
+        VOKDiag(@"language", @"English field: language now %d, app %@", vLanguage, FRONT_APP);
+    }
     
     void OnSpellCheckingChanged() {
         vSetCheckSpelling();
