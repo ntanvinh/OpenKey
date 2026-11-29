@@ -1,9 +1,12 @@
 # OpenKey Change Log
 
-##### VOpenKey 3.7.33 (build 111): (29/11/2026)
+##### VOpenKey 3.7.34 (build 112): (29/11/2026)
 - feat(english-field): switch to English in VAir Browser address field
 - feat(ai): show login status and simplify the AI settings window
 - fix(secure-input): name the holder of secure input more accurately, including headless browsers
+- fix(windows): use MSVC-safe calls so the release build compiles
+
+##### VOpenKey 3.7.33 (build 111): (22/11/2026)
 - fix(dictionary): draw badges as macOS capsule tags with centred text
 
 ##### VOpenKey 3.7.32 (build 110): (22/11/2026)
