@@ -5,6 +5,7 @@
 - feat(ai): show login status and simplify the AI settings window
 - fix(secure-input): name the holder of secure input more accurately, including headless browsers
 - fix(windows): use MSVC-safe calls so the release build compiles
+- feat(windows): ship the offline dictionary on Windows (the 3.7.33 Windows build never shipped)
 
 ##### VOpenKey 3.7.33 (build 111): (22/11/2026)
 - fix(dictionary): draw badges as macOS capsule tags with centred text
