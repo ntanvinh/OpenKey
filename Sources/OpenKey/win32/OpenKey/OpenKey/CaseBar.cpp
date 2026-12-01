@@ -55,6 +55,7 @@ enum class RowKind { Copy, Translate, Style };
 struct CaseRow {
     RowKind kind;
     bool separatorAfter;
+    wchar_t icon = 0;                   //a glyph of the Windows icon font (Sao chép, Tra từ điển), 0 for none
     std::wstring name;
     std::u16string preview;
     vcase::Style style;
@@ -76,7 +77,10 @@ POINT g_downPoint = {0, 0};             //where the left button went down, when,
 DWORD g_downTime = 0;
 int g_clicks = 0;
 int g_dpi = 96;
-HFONT g_nameFont = NULL, g_smallFont = NULL, g_hintFont = NULL;
+HFONT g_nameFont = NULL, g_smallFont = NULL, g_hintFont = NULL, g_iconFont = NULL;
+const int kIconColumn = 26;             //room for the icon before the names, at 96 dpi: every name starts there, as in a menu with images
+const wchar_t kIconCopy = 0xE8C8;       //"Copy" in Segoe Fluent Icons and Segoe MDL2 Assets (the same code points)
+const wchar_t kIconDictionary = 0xE82D; //"Dictionary"
 
 int px(int at96) {
     return FeatureTheme::scale(at96, g_dpi);
@@ -114,13 +118,41 @@ const wchar_t* hintOf(int row) {
     return row >= 0 && row < 10 ? hints[row] : L"";
 }
 
+int CALLBACK fontExists(const LOGFONTW*, const TEXTMETRICW*, DWORD, LPARAM found) {
+    *(bool*)found = true;
+    return 0;
+}
+
+bool hasFont(const wchar_t* face) {
+    LOGFONTW query = {};
+    query.lfCharSet = DEFAULT_CHARSET;
+    wcsncpy_s(query.lfFaceName, LF_FACESIZE, face, _TRUNCATE);
+    bool found = false;
+    HDC screen = GetDC(NULL);
+    EnumFontFamiliesExW(screen, &query, fontExists, (LPARAM)&found, 0);
+    ReleaseDC(NULL, screen);
+    return found;
+}
+
+//The icon font of Windows: Segoe Fluent Icons on Windows 11, Segoe MDL2 Assets on Windows 10. Windows 7 and 8 have neither: no icons
+//there (GDI would put another font in its place and draw letters), the names keep their place.
+HFONT iconFont(int points, int currentDpi) {
+    const wchar_t* face = hasFont(L"Segoe Fluent Icons") ? L"Segoe Fluent Icons" : hasFont(L"Segoe MDL2 Assets") ? L"Segoe MDL2 Assets" : NULL;
+    if (face == NULL)
+        return NULL;
+    return CreateFontW(-MulDiv(points, currentDpi, 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                       CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, face);
+}
+
 void makeFonts() {
     if (g_nameFont) DeleteObject(g_nameFont);
     if (g_smallFont) DeleteObject(g_smallFont);
     if (g_hintFont) DeleteObject(g_hintFont);
+    if (g_iconFont) DeleteObject(g_iconFont);
     g_nameFont = FeatureTheme::font(11, g_dpi, true);
     g_smallFont = FeatureTheme::font(9, g_dpi);
     g_hintFont = FeatureTheme::font(8, g_dpi);
+    g_iconFont = iconFont(12, g_dpi);
 }
 
 int rowTopY(size_t index) {
@@ -193,12 +225,19 @@ void paint(HWND window) {
         SetTextColor(dc, quiet);
         DrawTextW(dc, hintOf((int)i), -1, &hint, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
 
-        RECT name = {row.left + px(10), row.top + px(4), hint.left - px(6), row.top + px(22)};
+        if (g_rows[i].icon != 0 && g_iconFont != NULL) {
+            RECT icon = {row.left + px(10), row.top, row.left + px(10) + px(kIconColumn) - px(6), row.bottom};
+            SelectObject(dc, g_iconFont);
+            SetTextColor(dc, main);
+            DrawTextW(dc, &g_rows[i].icon, 1, &icon, DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX);
+        }
+        int textLeft = row.left + px(10) + px(kIconColumn);
+        RECT name = {textLeft, row.top + px(4), hint.left - px(6), row.top + px(22)};
         SelectObject(dc, g_nameFont);
         SetTextColor(dc, main);
         DrawTextW(dc, g_rows[i].name.c_str(), (int)g_rows[i].name.size(), &name, DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
 
-        RECT preview = {row.left + px(10), row.top + px(22), hint.left - px(6), row.bottom - px(3)};
+        RECT preview = {textLeft, row.top + px(22), hint.left - px(6), row.bottom - px(3)};
         SelectObject(dc, g_smallFont);
         SetTextColor(dc, quiet);
         std::wstring previewText = previewOf(g_rows[i].preview);
@@ -393,6 +432,7 @@ bool buildOffers(const RECT& line, bool announce) {
     CaseRow copyRow;
     copyRow.kind = RowKind::Copy;
     copyRow.separatorAfter = false;
+    copyRow.icon = kIconCopy;
     copyRow.name = L"Sao chép";
     copyRow.preview = headPreview;
     copyRow.style = offers[0].style;
@@ -401,6 +441,7 @@ bool buildOffers(const RECT& line, bool announce) {
     CaseRow translateRow;
     translateRow.kind = RowKind::Translate;
     translateRow.separatorAfter = true;
+    translateRow.icon = kIconDictionary;
     translateRow.name = L"Tra từ điển";
     translateRow.preview = headPreview;
     translateRow.style = offers[0].style;

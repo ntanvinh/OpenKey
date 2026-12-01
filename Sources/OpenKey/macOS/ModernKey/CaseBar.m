@@ -241,8 +241,9 @@ static const CGKeyCode kDigitKeys[10] = {18, 19, 20, 21, 23, 22, 26, 28, 25, 29}
         return;
     //the first row copies the selection as it is, the second row sends it to Dictionary lookup; the styles follow
     NSMutableArray<NSDictionary*>* offers = [NSMutableArray arrayWithObjects:
-        @{@"style": @(kCopyStyle), @"name": @"Sao chép", @"text": [self headOfText:text]},
-        @{@"style": @(kTranslateStyle), @"name": @"Tra từ điển", @"separatorAfter": @YES, @"text": [self headOfText:text]},
+        @{@"style": @(kCopyStyle), @"name": @"Sao chép", @"symbol": @"doc.on.doc", @"text": [self headOfText:text]},
+        @{@"style": @(kTranslateStyle), @"name": @"Tra từ điển", @"symbol": @"character.book.closed", @"separatorAfter": @YES,
+          @"text": [self headOfText:text]},
         nil];
     [offers addObjectsFromArray:styles];
     if (sPanel == nil) {

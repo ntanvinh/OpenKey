@@ -33,7 +33,7 @@ clang -fobjc-arc -Wall -g -DIsSecureEventInputEnabled=FakeSecureInput -DNSWorksp
     -I"$MAC" -c "$MAC/CaseBar.m" -o CaseBar.o
 # can the list be read on any backdrop? contrast of the name, the key and the preview, no window
 clang -fobjc-arc -Wall -g -I"$MAC" -c "$HERE/case_bar_colors_test.m" -o case_bar_colors_test.o
-clang -framework Cocoa -framework QuartzCore CaseBarPanel.o SuggestionPanel.o case_bar_colors_test.o -o case_bar_colors_test
+clang -framework Cocoa -framework QuartzCore CaseBarPanel.o SuggestionPanel.o VOKUI.o case_bar_colors_test.o -o case_bar_colors_test
 ./case_bar_colors_test "${1:+$1/colors}"
 
 clang -fobjc-arc -Wall -g -I"$MAC" -c "$HERE/case_bar_test.m" -o case_bar_test.o

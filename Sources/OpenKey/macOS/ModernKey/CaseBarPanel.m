@@ -5,6 +5,7 @@
 
 #import "CaseBarPanel.h"
 #import "SuggestionPanel.h"
+#import "VOKUI.h"
 
 //Same proportions as the suggestion bar, so that the two feel like one thing: concentric corners
 static const CGFloat kItemRadius = 6;
@@ -14,6 +15,8 @@ static const CGFloat kItemHeight = 26;
 static const CGFloat kItemPadding = 10;
 static const CGFloat kSeparatorHeight = 9;      //room for the line under a row whose offer says "separatorAfter"
 static const CGFloat kHintWidth = 26;
+static const CGFloat kIconSize = 16;            //the SF Symbol of a row whose offer has "symbol" (Sao chép, Tra từ điển), like the icons of a macOS menu
+static const CGFloat kIconGap = 6;
 static const CGFloat kColumnGap = 12;
 static const CGFloat kPreviewWidth = 230;
 static const CGFloat kScreenMargin = 6;
@@ -31,6 +34,7 @@ static const NSTimeInterval kFadeIn = 0.12;
 
 @implementation CaseBarListView {
     CGFloat _nameWidth;
+    CGFloat _iconColumn;        //kIconSize + kIconGap when a row has a symbol: every name starts there, as in a menu with images
 }
 
 -(BOOL)isFlipped {
@@ -52,11 +56,24 @@ static const NSTimeInterval kFadeIn = 0.12;
     return flat.length > 160 ? [flat substringToIndex:160] : flat;
 }
 
+//the symbol in the colour of the name next to it (white on the lit row), at the size and weight of that text
++(NSImage*)icon:(NSString*)symbol color:(NSColor*)color {
+    NSImage* image = VOKSymbol(symbol, 13, NSFontWeightRegular);
+    if (image == nil)
+        return nil;
+    NSImageSymbolConfiguration* tint = [NSImageSymbolConfiguration configurationWithPaletteColors:@[color]];
+    return [image imageWithSymbolConfiguration:tint] ?: image;
+}
+
 -(void)setOffers:(NSArray<NSDictionary*>*)offers {
     _offers = [offers copy];
     _nameWidth = 0;
-    for (NSDictionary* offer in _offers)
+    _iconColumn = 0;
+    for (NSDictionary* offer in _offers) {
         _nameWidth = MAX(_nameWidth, ceil([offer[@"name"] sizeWithAttributes:[CaseBarPanel nameAttributes:NO]].width));
+        if (offer[@"symbol"] != nil)
+            _iconColumn = kIconSize + kIconGap;
+    }
     self.needsDisplay = YES;
 }
 
@@ -68,7 +85,7 @@ static const NSTimeInterval kFadeIn = 0.12;
 }
 
 -(NSSize)contentSize {
-    CGFloat width = kPadding + kItemPadding + kHintWidth + _nameWidth + kColumnGap + kPreviewWidth + kItemPadding + kPadding;
+    CGFloat width = kPadding + kItemPadding + kHintWidth + _iconColumn + _nameWidth + kColumnGap + kPreviewWidth + kItemPadding + kPadding;
     return NSMakeSize(width, kPadding * 2 + kItemHeight * self.offers.count + [self separatorSpaceBeforeItem:self.offers.count]);
 }
 
@@ -132,6 +149,15 @@ static const NSTimeInterval kFadeIn = 0.12;
             [hint drawAtPoint:NSMakePoint(left, baseline - hintFont.ascender) withAttributes:hintAttributes];
         }
         left += kHintWidth;
+        if (offer[@"symbol"] != nil) {
+            NSImage* icon = [CaseBarListView icon:offer[@"symbol"] color:nameAttributes[NSForegroundColorAttributeName]] ?: [[NSImage alloc] init];
+            NSRect box = NSMakeRect(left, round(NSMidY(item) - kIconSize / 2), kIconSize, kIconSize);
+            NSSize size = icon.size;                //the symbol keeps its own proportions, centred in the box
+            CGFloat fit = MIN(1, MIN(kIconSize / MAX(size.width, 1), kIconSize / MAX(size.height, 1)));
+            NSRect place = NSMakeRect(NSMidX(box) - size.width * fit / 2, NSMidY(box) - size.height * fit / 2, size.width * fit, size.height * fit);
+            [icon drawInRect:place fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        }
+        left += _iconColumn;
         [offer[@"name"] drawAtPoint:NSMakePoint(left, baseline - nameFont.ascender) withAttributes:nameAttributes];
         left += _nameWidth + kColumnGap;
 
