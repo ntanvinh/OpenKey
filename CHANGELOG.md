@@ -1,5 +1,8 @@
 # OpenKey Change Log
 
+##### VOpenKey 3.7.35 (build 113): (01/12/2026)
+- feat(macos): run on macOS 12 Monterey (2015 MacBook Pro and other older Macs)
+
 ##### VOpenKey 3.7.34 (build 112): (29/11/2026)
 - feat(english-field): switch to English in VAir Browser address field
 - feat(ai): show login status and simplify the AI settings window
