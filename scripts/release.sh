@@ -237,14 +237,7 @@ if [ "$SKIP_BUILD" = 0 ]; then
         local file="$1" result
         say "Notarizing $(basename "$file") (this takes a few minutes)"
         if ! result="$(xcrun notarytool submit "$file" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)"; then
-            echo "$result" >&2
-            # the profile was checked before the build: if it is gone now, something removed it from the keychain during the release
-            if echo "$result" | grep -q "No Keychain password item found"; then
-                die "notarization failed: the notarytool profile '$NOTARY_PROFILE' was in the keychain when the release started but is gone now (removed or replaced by another program while this ran). Save it again with:
-  xcrun notarytool store-credentials $NOTARY_PROFILE --apple-id <your apple id> --team-id <team id> --password <app-specific password>
-and run the release again; do not change the profile while a release runs."
-            fi
-            die "notarization failed"
+            echo "$result" >&2; die "notarization failed"
         fi
         echo "$result" | sed 's/^/    /' >&2
         if ! echo "$result" | grep -q "status: Accepted"; then

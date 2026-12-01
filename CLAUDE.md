@@ -32,8 +32,6 @@ These are identifiers or file names that must not move, they are not the name of
 - When a release is partly published or interrupted at the Windows build / announce step, `scripts/release.sh current --yes` safely resumes it, verifies existing notarized disk images, triggers/waits for the Windows build workflow, and finishes announcing the release.
 - `wait_for_windows` automatically dispatches `.github/workflows/release-windows.yml` via `gh workflow run` if GitHub Actions does not trigger the `release: published` event automatically within 20 seconds.
 
-- The notarytool profile (`NOTARY_PROFILE`, default `VOpenKey-notary`) is checked once before the build and used twice: for the app zip, then for the dmg. If the dmg step says "No Keychain password item found", the profile was deleted from the keychain while the release was running. The project is not at fault: save the profile again with `xcrun notarytool store-credentials` and run the release again. Do not change the scripts to work around it.
-
 ## Windows ships with every release
 - The Windows app is released with the macOS app (`VOpenKey-<version>-Windows.zip`). Do not call it upstream-only or "unverified" in `README.md`, `marketing/positioning.md`, the `product.json` files or `Sources/OpenKey/win32/README.md`, and do not write "Mac" alone where the product is for both platforms.
 - When a platform claim changes, change those files in the same commit. `python3 scripts/check-product-docs.py` checks the Windows links, the platform lists and the descriptions; CI runs it in the `product-docs` job of `.github/workflows/msbuild.yml`.
