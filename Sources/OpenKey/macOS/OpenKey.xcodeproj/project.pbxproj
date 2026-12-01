@@ -42,6 +42,7 @@
 		5EC0DE1020261013000A0003 /* SecureInputMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE1020261013000A0002 /* SecureInputMonitor.m */; };
 		5EC0DE10CA95100000000003 /* CapsLockMonitor.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE10CA95100000000002 /* CapsLockMonitor.m */; };
 		5EC0DE10CA95100000000006 /* CapsLockToast.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE10CA95100000000005 /* CapsLockToast.m */; };
+		5EC0DE10F0C1200000000003 /* LoginItem.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE10F0C1200000000002 /* LoginItem.m */; };
 		5EC0DE10302611030B000003 /* SecureInputHolder.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE10302611030B000002 /* SecureInputHolder.m */; };
 		5EC0DE10302611030B000006 /* SecureInputWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE10302611030B000005 /* SecureInputWindow.m */; };
 		5EC0DE1020261020000A0003 /* AppUpdater.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE1020261020000A0002 /* AppUpdater.m */; };
@@ -200,6 +201,8 @@
 		5EC0DE10CA95100000000002 /* CapsLockMonitor.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CapsLockMonitor.m; sourceTree = "<group>"; };
 		5EC0DE10CA95100000000004 /* CapsLockToast.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CapsLockToast.h; sourceTree = "<group>"; };
 		5EC0DE10CA95100000000005 /* CapsLockToast.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = CapsLockToast.m; sourceTree = "<group>"; };
+		5EC0DE10F0C1200000000001 /* LoginItem.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LoginItem.h; sourceTree = "<group>"; };
+		5EC0DE10F0C1200000000002 /* LoginItem.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LoginItem.m; sourceTree = "<group>"; };
 		5EC0DE10302611030B000001 /* SecureInputHolder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SecureInputHolder.h; sourceTree = "<group>"; };
 		5EC0DE10302611030B000002 /* SecureInputHolder.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SecureInputHolder.m; sourceTree = "<group>"; };
 		5EC0DE10302611030B000004 /* SecureInputWindow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SecureInputWindow.h; sourceTree = "<group>"; };
@@ -508,6 +511,8 @@
 				5EC0DE10CA95100000000002 /* CapsLockMonitor.m */,
 				5EC0DE10CA95100000000004 /* CapsLockToast.h */,
 				5EC0DE10CA95100000000005 /* CapsLockToast.m */,
+				5EC0DE10F0C1200000000001 /* LoginItem.h */,
+				5EC0DE10F0C1200000000002 /* LoginItem.m */,
 				5EC0DE10302611030B000001 /* SecureInputHolder.h */,
 				5EC0DE10302611030B000002 /* SecureInputHolder.m */,
 				5EC0DE10302611030B000004 /* SecureInputWindow.h */,
@@ -803,6 +808,7 @@
 				5EC0DE1020261013000A0003 /* SecureInputMonitor.m in Sources */,
 				5EC0DE10CA95100000000003 /* CapsLockMonitor.m in Sources */,
 				5EC0DE10CA95100000000006 /* CapsLockToast.m in Sources */,
+				5EC0DE10F0C1200000000003 /* LoginItem.m in Sources */,
 				5EC0DE10302611030B000003 /* SecureInputHolder.m in Sources */,
 				5EC0DE10302611030B000006 /* SecureInputWindow.m in Sources */,
 				5EC0DE1020261020000A0003 /* AppUpdater.m in Sources */,
@@ -910,7 +916,12 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Werror=unguarded-availability",
+					"-Werror=unguarded-availability-new",
+				);
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -964,7 +975,12 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				OTHER_CFLAGS = (
+					"$(inherited)",
+					"-Werror=unguarded-availability",
+					"-Werror=unguarded-availability-new",
+				);
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -987,7 +1003,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MARKETING_VERSION = 3.7.34;
 				OTHER_LDFLAGS = (
 					"-lc++\n-lc++",
@@ -1015,7 +1031,7 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MACOSX_DEPLOYMENT_TARGET = 13.0;
+				MACOSX_DEPLOYMENT_TARGET = 12.0;
 				MARKETING_VERSION = 3.7.34;
 				OTHER_LDFLAGS = (
 					"-lc++\n-lc++",

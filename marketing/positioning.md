@@ -2,7 +2,7 @@
 
 ## Product and audience
 
-**Product:** VOpenKey AI is a Vietnamese input method and writing assistant for macOS and Windows. The repository README gives macOS 13 Ventura or later as the requirement for the Mac app; the Windows app (x86 and x64) is described in `Sources/OpenKey/win32/README.md`. The app configuration lists macOS and Windows as its platforms.
+**Product:** VOpenKey AI is a Vietnamese input method and writing assistant for macOS and Windows. The repository README gives macOS 12 Monterey or later as the requirement for the Mac app; the Windows app (x86 and x64) is described in `Sources/OpenKey/win32/README.md`. The app configuration lists macOS and Windows as its platforms.
 
 **Who it is for:** People who write Vietnamese on a Mac or a Windows PC and want control over how Vietnamese text is entered, corrected, and reused. It also serves people who want to call an AI writing assistant from their current app, with a hosted service, local model, or supported signed-in command-line agent.
 

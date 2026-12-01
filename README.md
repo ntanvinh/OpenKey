@@ -71,7 +71,7 @@ Bộ gõ tiếng Việt cho macOS và Windows. Trên macOS, sử dụng kỹ thu
 [Changelog](CHANGELOG.md)
 
 ## Cài đặt:
-**macOS:** yêu cầu macOS 13 (Ventura) trở lên.
+**macOS:** yêu cầu macOS 12 (Monterey) trở lên, chạy được trên máy Intel đời cũ như MacBook Pro 2015.
 
 Tải [VOpenKey.dmg](https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey.dmg) (địa chỉ cố định, luôn là bản mới nhất; các bản cũ ở [trang Releases](https://github.com/ntanvinh/OpenKey/releases)), mở ra rồi kéo `VOpenKey AI.app` vào thư mục `Applications`. Mở VOpenKey AI từ đó. Từ đó về sau VOpenKey AI tự cập nhật.
 

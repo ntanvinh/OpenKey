@@ -126,6 +126,8 @@ if [ "$ANNOUNCE_ONLY" = 1 ]; then
 fi
 
 # --- checks, before anything is changed -----------------------------------------------------------------------------
+# an SF Symbol newer than the oldest macOS the app runs on shows nothing there, and no compiler sees it
+python3 "$ROOT/scripts/check-sf-symbols.py" >&2 || die "an SF Symbol is missing on the oldest macOS the app supports, see above"
 if [ "$PUBLISH" = 1 ] && [ "$NOTARIZE" = 0 ] && [ "${ALLOW_UNNOTARIZED:-0}" != 1 ]; then
     die "--publish needs --notarize: an app that is not notarized cannot be opened on other Macs without a warning (ALLOW_UNNOTARIZED=1 to override)"
 fi

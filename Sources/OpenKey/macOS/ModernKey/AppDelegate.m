@@ -9,7 +9,6 @@
 #import <AppKit/AppKit.h>
 #import <Carbon/Carbon.h>
 #import <Cocoa/Cocoa.h>
-#import <ServiceManagement/ServiceManagement.h>
 #include <libproc.h>
 #include <sys/proc_info.h>
 #import "AppDelegate.h"
@@ -38,6 +37,7 @@
 #import "AIOllamaRuntime.h"
 #import "WordRestore.h"
 #import "EnglishField.h"
+#import "LoginItem.h"
 
 AppDelegate* appDelegate;
 extern void OnTableCodeChange(void);
@@ -282,16 +282,7 @@ extern bool convertToolDontAlertWhenCompleted;
 }
 
 -(void)setRunOnStartup:(BOOL)val {
-    SMAppService* service = [SMAppService mainAppService];
-    NSError* error = nil;
-    //this runs on every refresh of the settings, only talk to macOS when something has to change
-    if (val && service.status != SMAppServiceStatusEnabled && service.status != SMAppServiceStatusRequiresApproval) {
-        if (![service registerAndReturnError:&error])
-            NSLog(@"Could not add %@ to the login items: %@", VOK_APP_NAME, error);
-    } else if (!val && (service.status == SMAppServiceStatusEnabled || service.status == SMAppServiceStatusRequiresApproval)) {
-        if (![service unregisterAndReturnError:&error])
-            NSLog(@"Could not remove %@ from the login items: %@", VOK_APP_NAME, error);
-    }
+    VOKSetOpenAtLogin(val);     //SMAppService on macOS 13 and later, a LaunchAgent on macOS 12 (LoginItem.m)
 }
 
 -(void)setGrayIcon:(BOOL)val {

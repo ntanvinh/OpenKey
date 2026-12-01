@@ -1,7 +1,7 @@
 ## Cách build VOpenKey cho macOS
 
 Yêu cầu:
-- macOS 13 (Ventura) trở lên, Xcode 15 trở lên (đã thử với Xcode 26).
+- Chạy trên macOS 12 (Monterey) trở lên (`MACOSX_DEPLOYMENT_TARGET = 12.0`; gọi API mới hơn mà không có `@available` là lỗi build, tên SF Symbol mới hơn thì `python3 scripts/check-sf-symbols.py` bắt). Build cần Xcode 15 trở lên (đã thử với Xcode 26).
 - Để ký và phát hành: chứng chỉ **Developer ID Application** trong Keychain (lệnh dưới tự tìm).
 
 Dự án nằm ở `Sources/OpenKey/macOS/OpenKey.xcodeproj` (target và scheme `OpenKey`, sản phẩm ra là `VOpenKey AI.app`).

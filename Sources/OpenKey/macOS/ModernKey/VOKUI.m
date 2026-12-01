@@ -6,8 +6,24 @@
 #import "VOKUI.h"
 #import "AppInfo.h"
 
+//Symbols newer than the oldest macOS the app runs on (MACOSX_DEPLOYMENT_TARGET), with one that macOS has: without it the place stays
+//empty there. scripts/check-sf-symbols.py checks that every newer name used in the sources is in this list.
+static NSString* OlderSymbol(NSString* name) {
+    static NSDictionary<NSString*, NSString*>* older;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        older = @{
+            @"figure.arms.open": @"figure.stand",   //macOS 13
+            @"photo.badge.plus": @"photo",          //macOS 14
+        };
+    });
+    return older[name];
+}
+
 NSImage* VOKSymbol(NSString* name, CGFloat pointSize, NSFontWeight weight) {
     NSImage* image = [NSImage imageWithSystemSymbolName:name accessibilityDescription:nil];
+    if (image == nil && OlderSymbol(name) != nil)
+        image = [NSImage imageWithSystemSymbolName:OlderSymbol(name) accessibilityDescription:nil];
     if (image == nil)
         return nil;
     return [image imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:pointSize weight:weight]];

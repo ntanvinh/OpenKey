@@ -413,7 +413,10 @@ NSEventModifierFlags VOKShortcutModifierMask(int data) {
 -(void)drawRect:(NSRect)dirtyRect {
     NSRect bounds = NSInsetRect(self.bounds, 0.5, 0.5);
     NSBezierPath* shape = [NSBezierPath bezierPathWithRoundedRect:bounds xRadius:kCornerRadius yRadius:kCornerRadius];
-    [(_recording ? [NSColor textBackgroundColor] : [NSColor quaternarySystemFillColor]) setFill];
+    NSColor* idle = [[NSColor labelColor] colorWithAlphaComponent:0.05];     //macOS 12 and 13: about what quaternarySystemFillColor is
+    if (@available(macOS 14.0, *))
+        idle = [NSColor quaternarySystemFillColor];
+    [(_recording ? [NSColor textBackgroundColor] : idle) setFill];
     [shape fill];
     if (_recording) {
         [[NSColor controlAccentColor] setStroke];
