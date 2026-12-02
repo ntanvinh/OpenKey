@@ -73,6 +73,20 @@ need_gh() {
     command -v gh >/dev/null || die "this needs the GitHub CLI (brew install gh) and 'gh auth login'"
     gh auth status >/dev/null 2>&1 || die "gh is not logged in: run 'gh auth login'"
 }
+# The Windows zip is built by GitHub Actions. When Actions are turned off on the repository (on a fork GitHub can do it by itself),
+# the release would be published and then stop at "Actions has been disabled for this repository" (3.7.35, 2026-12-02):
+# check it here, before an hour of building and notarizing.
+need_actions() {
+    local enabled
+    enabled="$(gh api "repos/$REPO/actions/permissions" --jq .enabled 2>/dev/null)" || {
+        warn "could not read the GitHub Actions setting of $REPO, going on"; return 0; }
+    [ "$enabled" = true ] || die "GitHub Actions are disabled on $REPO, so the Windows version cannot be built.
+Turn them on: https://github.com/$REPO/settings/actions ('Allow all actions'), then run the release again (--no-windows to skip Windows)"
+    local state
+    state="$(gh api "repos/$REPO/actions/workflows/release-windows.yml" --jq .state 2>/dev/null)" || return 0
+    [ "$state" = active ] || die "the workflow release-windows.yml is '$state' on $REPO.
+Enable it: gh workflow enable release-windows.yml --repo $REPO   (or the Actions tab on GitHub), then run the release again"
+}
 # Releases are made from master. When the work is on another branch (and committed), bring it to master first: switch to master and
 # merge the branch into it, so that "publish" works from wherever the project happens to be checked out. A merge that does not go
 # through cleanly is undone and the release stops before anything was changed.
@@ -143,6 +157,7 @@ if [ "$FULL" = 1 ]; then
     if [ "$WINDOWS" = 1 ]; then
         git -C "$ROOT" ls-files --error-unmatch "$WINDOWS_WORKFLOW" >/dev/null 2>&1 \
             || die "$WINDOWS_WORKFLOW is not committed: without it GitHub does not build the Windows version (--no-windows to skip it)"
+        need_actions
     fi
     NEXT="$("$VERSION_SH" next "$BUMP")" # a plain assignment: when version.sh refuses the version the script stops here
     read -r NEXT_VERSION NEXT_BUILD <<< "$NEXT"
@@ -306,7 +321,8 @@ wait_for_windows() { # <tag> <commit>
     done
     if [ -z "$run" ]; then
         say "GitHub did not start the Windows build automatically, dispatching workflow..."
-        gh workflow run release-windows.yml --repo "$REPO" -f "tag=$tag" || die "failed to dispatch release-windows.yml"
+        gh workflow run release-windows.yml --repo "$REPO" -f "tag=$tag" || { need_actions; die "failed to dispatch release-windows.yml (see the error above). The macOS release is online.
+After fixing it: scripts/release.sh current --yes"; }
         for i in $(seq 1 12); do
             sleep 5
             run="$(gh run list --repo "$REPO" --workflow release-windows.yml --json databaseId,status \

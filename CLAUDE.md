@@ -31,6 +31,7 @@ These are identifiers or file names that must not move, they are not the name of
 `scripts/release.sh` is designed to be idempotent:
 - When a release is partly published or interrupted at the Windows build / announce step, `scripts/release.sh current --yes` safely resumes it, verifies existing notarized disk images, triggers/waits for the Windows build workflow, and finishes announcing the release.
 - `wait_for_windows` automatically dispatches `.github/workflows/release-windows.yml` via `gh workflow run` if GitHub Actions does not trigger the `release: published` event automatically within 20 seconds.
+- `need_actions` checks that GitHub Actions and `release-windows.yml` are enabled on the repo before anything is built, because the Windows zip comes from Actions. A release that stops with "Actions has been disabled for this repository" is a repo setting (https://github.com/ntanvinh/OpenKey/settings/actions), not a script bug: do not bump the version for it, turn Actions back on and run `scripts/release.sh current --yes`.
 
 ## Windows ships with every release
 - The Windows app is released with the macOS app (`VOpenKey-<version>-Windows.zip`). Do not call it upstream-only or "unverified" in `README.md`, `marketing/positioning.md`, the `product.json` files or `Sources/OpenKey/win32/README.md`, and do not write "Mac" alone where the product is for both platforms.
