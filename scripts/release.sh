@@ -73,20 +73,36 @@ need_gh() {
     command -v gh >/dev/null || die "this needs the GitHub CLI (brew install gh) and 'gh auth login'"
     gh auth status >/dev/null 2>&1 || die "gh is not logged in: run 'gh auth login'"
 }
-# The Windows zip is built by GitHub Actions. When Actions are turned off on the repository (on a fork GitHub can do it by itself),
-# the release would be published and then stop at "Actions has been disabled for this repository" (3.7.35, 2026-12-02):
-# check it here, before an hour of building and notarizing.
-need_actions() {
-    local enabled
-    enabled="$(gh api "repos/$REPO/actions/permissions" --jq .enabled 2>/dev/null)" || {
-        warn "could not read the GitHub Actions setting of $REPO, going on"; return 0; }
-    [ "$enabled" = true ] || die "GitHub Actions are disabled on $REPO, so the Windows version cannot be built.
-Turn them on: https://github.com/$REPO/settings/actions ('Allow all actions'), then run the release again (--no-windows to skip Windows)"
-    local state
+# The Windows zip is built by GitHub Actions. When GitHub will not run them, the release must not stop half-way (3.7.35, 2026-12-02: it was
+# published, then stopped at "Actions has been disabled for this repository"). GitHub can block Actions on a fork by itself, and then the
+# repository's setting still reads "enabled": only a dispatch tells. A dispatch to a branch that does not exist starts nothing, and GitHub
+# answers it with that same refusal when Actions are blocked, or with "No ref found" when they work. Prints why Windows cannot be built
+# (nothing when it can, or when GitHub could not be asked: the dispatch at the end tells then).
+ACTIONS_PROBE_REF="release-sh-probe-no-such-branch"
+actions_problem() {
+    local enabled state answer
+    enabled="$(gh api "repos/$REPO/actions/permissions" --jq .enabled 2>/dev/null)" || return 0
+    if [ "$enabled" != true ]; then
+        echo "GitHub Actions are turned off on $REPO (https://github.com/$REPO/settings/actions, 'Allow all actions')"; return 0
+    fi
     state="$(gh api "repos/$REPO/actions/workflows/release-windows.yml" --jq .state 2>/dev/null)" || return 0
-    [ "$state" = active ] || die "the workflow release-windows.yml is '$state' on $REPO.
-Enable it: gh workflow enable release-windows.yml --repo $REPO   (or the Actions tab on GitHub), then run the release again"
+    if [ "$state" != active ]; then
+        echo "the workflow release-windows.yml is '$state' on $REPO (gh workflow enable release-windows.yml --repo $REPO)"; return 0
+    fi
+    answer="$(gh api -X POST "repos/$REPO/actions/workflows/release-windows.yml/dispatches" -f "ref=$ACTIONS_PROBE_REF" 2>&1)"
+    if grep -qi "has been disabled" <<< "$answer"; then
+        echo "GitHub refuses to run Actions on $REPO (\"Actions has been disabled for this repository\") although its setting says they are on: GitHub blocked them itself. The reason is shown on https://github.com/$REPO/actions when signed in, and GitHub Support can lift it"
+    fi
 }
+# Windows is left out of this run, with the reason and the way to add it later: the macOS release goes out, version.json announces macOS only
+# (the Windows app keeps offering the version it has), and "current --yes" adds the Windows zip and announces it once GitHub runs Actions again.
+skip_windows() { # <reason>
+    warn "$1"
+    warn "this release goes out for macOS only, the Windows app is not offered it yet. When GitHub runs Actions again: scripts/release.sh current --yes (adds the Windows zip and announces it)"
+    WINDOWS=0
+    WINDOWS_SKIPPED="$1"
+}
+WINDOWS_SKIPPED=""
 # Releases are made from master. When the work is on another branch (and committed), bring it to master first: switch to master and
 # merge the branch into it, so that "publish" works from wherever the project happens to be checked out. A merge that does not go
 # through cleanly is undone and the release stops before anything was changed.
@@ -157,7 +173,8 @@ if [ "$FULL" = 1 ]; then
     if [ "$WINDOWS" = 1 ]; then
         git -C "$ROOT" ls-files --error-unmatch "$WINDOWS_WORKFLOW" >/dev/null 2>&1 \
             || die "$WINDOWS_WORKFLOW is not committed: without it GitHub does not build the Windows version (--no-windows to skip it)"
-        need_actions
+        PROBLEM="$(actions_problem)"
+        [ -z "$PROBLEM" ] || skip_windows "the Windows version cannot be built: $PROBLEM"
     fi
     NEXT="$("$VERSION_SH" next "$BUMP")" # a plain assignment: when version.sh refuses the version the script stops here
     read -r NEXT_VERSION NEXT_BUILD <<< "$NEXT"
@@ -321,8 +338,13 @@ wait_for_windows() { # <tag> <commit>
     done
     if [ -z "$run" ]; then
         say "GitHub did not start the Windows build automatically, dispatching workflow..."
-        gh workflow run release-windows.yml --repo "$REPO" -f "tag=$tag" || { need_actions; die "failed to dispatch release-windows.yml (see the error above). The macOS release is online.
-After fixing it: scripts/release.sh current --yes"; }
+        # GitHub refusing to run Actions is not something a change in the project fixes: the macOS release is finished without Windows.
+        local refused
+        if ! refused="$(gh workflow run release-windows.yml --repo "$REPO" -f "tag=$tag" 2>&1)"; then
+            echo "$refused" >&2
+            skip_windows "GitHub did not start the Windows build: $(actions_problem | grep . || echo "$refused" | tail -1)"
+            return 0
+        fi
         for i in $(seq 1 12); do
             sleep 5
             run="$(gh run list --repo "$REPO" --workflow release-windows.yml --json databaseId,status \
@@ -330,8 +352,10 @@ After fixing it: scripts/release.sh current --yes"; }
             [ -n "$run" ] && break
         done
     fi
-    [ -n "$run" ] || die "GitHub did not start the Windows build. Are Actions enabled on $REPO (Settings > Actions)? The macOS release is online.
-After fixing it: gh workflow run release-windows.yml --repo $REPO -f tag=$tag   then   scripts/release.sh --announce"
+    if [ -z "$run" ]; then
+        skip_windows "GitHub accepted the Windows build but did not start it within a minute$(actions_problem | sed 's/^/: /')"
+        return 0
+    fi
     url="https://github.com/$REPO/actions/runs/$run"
     say "Windows build in progress ($run): $url"
     while true; do
@@ -375,6 +399,7 @@ if [ "$PUBLISH" = 1 ]; then
         if [ "$WINDOWS" = 1 ]; then wait_for_windows "$TAG" "$SHA"; fi
         announce_release
         say "Released: https://github.com/$REPO/releases/tag/$TAG"
+        [ -z "$WINDOWS_SKIPPED" ] || warn "macOS only, Windows was left out: $WINDOWS_SKIPPED. Once GitHub runs Actions again: scripts/release.sh current --yes"
         say "Always the newest version, for the website: https://github.com/$REPO/releases/latest/download/$APP_NAME.dmg"
     else
         say "Publishing $TAG on $REPO"
