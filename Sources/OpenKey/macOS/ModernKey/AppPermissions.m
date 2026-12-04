@@ -17,12 +17,8 @@ static void OpenPrivacyPane(NSString* pane) {
     return AXIsProcessTrusted();
 }
 
-+(BOOL)inputMonitoringGranted {
-    return CGPreflightListenEventAccess();
-}
-
 +(BOOL)allGranted {
-    return [self accessibilityGranted] && [self inputMonitoringGranted];
+    return [self accessibilityGranted];
 }
 
 +(void)requestAccessibility {
@@ -30,17 +26,8 @@ static void OpenPrivacyPane(NSString* pane) {
     [self openAccessibilitySettings];
 }
 
-+(void)requestInputMonitoring {
-    CGRequestListenEventAccess();
-    [self openInputMonitoringSettings];
-}
-
 +(void)openAccessibilitySettings {
     OpenPrivacyPane(@"Privacy_Accessibility");
-}
-
-+(void)openInputMonitoringSettings {
-    OpenPrivacyPane(@"Privacy_ListenEvent");
 }
 
 @end

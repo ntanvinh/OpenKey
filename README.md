@@ -78,11 +78,9 @@ Tải [VOpenKey.dmg](https://github.com/ntanvinh/OpenKey/releases/latest/downloa
 **Windows:** yêu cầu Windows Vista trở lên. Tải [VOpenKey-Windows.zip](https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-Windows.zip) (địa chỉ cố định, luôn là bản mới nhất), giải nén rồi chạy `OpenKey64.exe` (hoặc `OpenKey32.exe` cho Windows 32 bit). Tính năng riêng và cách cập nhật của bản Windows xem tại [Sources/OpenKey/win32/README.md](Sources/OpenKey/win32/README.md).
 
 ## Cấp quyền khi mở lần đầu:
-VOpenKey AI cần 2 quyền của macOS để đọc phím bạn gõ và thay bằng chữ có dấu. Khi mở lần đầu sẽ có cửa sổ **Chào mừng đến với VOpenKey AI**, bạn chỉ cần:
-1. Bấm công tắc **Trợ năng (Accessibility)**, rồi bật **VOpenKey AI** trong Cài đặt hệ thống.
-2. Bấm công tắc **Giám sát đầu vào (Input Monitoring)**, rồi bật **VOpenKey AI** tiếp.
+VOpenKey AI chỉ cần 1 quyền của macOS, **Trợ năng (Accessibility)**, để đọc phím bạn gõ và thay bằng chữ có dấu (như OpenKey gốc). Khi mở lần đầu sẽ có cửa sổ **Chào mừng đến với VOpenKey AI**: bấm công tắc **Trợ năng (Accessibility)**, rồi bật **VOpenKey AI** trong Cài đặt hệ thống. Không cần quyền Giám sát đầu vào (Input Monitoring); bản 3.7.35 trở về trước có đòi quyền này và trên macOS 12 công tắc của nó không bật được.
 
-Cửa sổ tự cập nhật theo từng công tắc và tự khởi động bộ gõ khi đủ quyền, không cần mở lại app. Nếu macOS yêu cầu thoát và mở lại, cửa sổ sẽ có nút **Khởi động lại**. Xem lại hay mở các quyền này bất cứ lúc nào ở *Cài đặt -> Hệ thống -> Quyền*. **Không tắt các quyền này khi đang dùng VOpenKey AI.**
+Cửa sổ tự cập nhật theo công tắc và tự khởi động bộ gõ khi đủ quyền, không cần mở lại app. Nếu macOS yêu cầu thoát và mở lại, cửa sổ sẽ có nút **Khởi động lại**. Xem lại hay mở quyền này bất cứ lúc nào ở *Cài đặt -> Hệ thống -> Quyền*. **Không tắt quyền này khi đang dùng VOpenKey AI.**
 
 Nếu VOpenKey AI không có trong danh sách của Cài đặt hệ thống (thường do app chạy từ thư mục build chứ không phải `Applications`), cửa sổ sẽ có biểu tượng để kéo thả vào danh sách và nút **Hiện trong Finder**.
 

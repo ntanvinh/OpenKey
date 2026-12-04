@@ -13,5 +13,5 @@ OBJECTS=("${(@)OBJECTS:#*/main.o}")
 clang++ -std=c++17 -fobjc-arc -I"$HERE/../ModernKey" "$HERE/suggestion_apps_test.mm" \
     "${OBJECTS[@]}" -framework Cocoa -framework Carbon -framework QuartzCore \
     -framework Security -framework IOKit -framework ServiceManagement \
-    -framework UniformTypeIdentifiers -framework EventKit -o "$WORK/suggestion_apps_test"
+    -framework UniformTypeIdentifiers -framework EventKit -framework AVFoundation -o "$WORK/suggestion_apps_test"
 "$WORK/suggestion_apps_test"

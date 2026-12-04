@@ -43,7 +43,6 @@ static BOOL RunsFromApplicationsFolder(void) {
     void (^_onReady)(void);
     NSTimer* _timer;
     NSSwitch* _accessibilitySwitch;
-    NSSwitch* _inputMonitoringSwitch;
     NSTextField* _statusLabel;
     NSImageView* _statusIcon;
     NSProgressIndicator* _spinner;
@@ -157,7 +156,7 @@ static BOOL RunsFromApplicationsFolder(void) {
 
     NSTextField* title = VOKLabel([NSString stringWithFormat:@"Chào mừng đến với %@", VOK_APP_NAME], 22, NSFontWeightBold, nil);
     title.alignment = NSTextAlignmentCenter;
-    NSTextField* intro = VOKLabel(@"Để gõ tiếng Việt trong mọi ứng dụng, bạn chỉ cần cấp 2 quyền dưới đây: bấm công tắc, rồi bật VOpenKey AI trong Cài đặt hệ thống.",
+    NSTextField* intro = VOKLabel(@"Để gõ tiếng Việt trong mọi ứng dụng, bạn chỉ cần cấp 1 quyền dưới đây: bấm công tắc, rồi bật VOpenKey AI trong Cài đặt hệ thống.",
                                   13, NSFontWeightRegular, [NSColor secondaryLabelColor]);
     intro.alignment = NSTextAlignmentCenter;
     [intro.widthAnchor constraintEqualToConstant:kContentWidth - 20].active = YES;
@@ -165,19 +164,13 @@ static BOOL RunsFromApplicationsFolder(void) {
     _accessibilitySwitch = [[NSSwitch alloc] init];
     _accessibilitySwitch.target = self;
     _accessibilitySwitch.action = @selector(accessibilityToggled:);
-    _inputMonitoringSwitch = [[NSSwitch alloc] init];
-    _inputMonitoringSwitch.target = self;
-    _inputMonitoringSwitch.action = @selector(inputMonitoringToggled:);
 
     NSView* accessibilityRow = [self rowWithSymbol:@"figure.arms.open" tileColor:[NSColor systemBlueColor]
                                              title:@"Trợ năng (Accessibility)"
                                           subtitle:@"Để thay chữ bạn gõ bằng chữ có dấu."
                                             toggle:_accessibilitySwitch];
-    NSView* inputMonitoringRow = [self rowWithSymbol:@"keyboard" tileColor:[NSColor systemGrayColor]
-                                               title:@"Giám sát đầu vào (Input Monitoring)"
-                                            subtitle:@"Để biết bạn đang bấm phím nào mà chuyển dấu."
-                                              toggle:_inputMonitoringSwitch];
-    NSStackView* rows = [NSStackView stackViewWithViews:@[accessibilityRow, VOKSeparator(), inputMonitoringRow]];
+    //Accessibility is all the keyboard hook needs (AppPermissions.h)
+    NSStackView* rows = [NSStackView stackViewWithViews:@[accessibilityRow]];
     rows.orientation = NSUserInterfaceLayoutOrientationVertical;
     rows.spacing = 0;
     rows.translatesAutoresizingMaskIntoConstraints = NO;
@@ -278,19 +271,8 @@ static BOOL RunsFromApplicationsFolder(void) {
     [self refresh]; //the switch shows what macOS says, not what was clicked
 }
 
--(void)inputMonitoringToggled:(NSSwitch*)sender {
-    if ([AppPermissions inputMonitoringGranted])
-        [AppPermissions openInputMonitoringSettings];
-    else
-        [AppPermissions requestInputMonitoring];
-    [self refresh];
-}
-
 -(void)openSettings:(id)sender {
-    if (![AppPermissions accessibilityGranted])
-        [AppPermissions openAccessibilitySettings];
-    else
-        [AppPermissions openInputMonitoringSettings];
+    [AppPermissions openAccessibilitySettings];
 }
 
 -(void)primaryAction:(id)sender {
@@ -318,15 +300,12 @@ static BOOL RunsFromApplicationsFolder(void) {
 
 -(void)refresh {
     BOOL accessibility = [AppPermissions accessibilityGranted];
-    BOOL inputMonitoring = [AppPermissions inputMonitoringGranted];
     _accessibilitySwitch.state = accessibility ? NSControlStateValueOn : NSControlStateValueOff;
-    _inputMonitoringSwitch.state = inputMonitoring ? NSControlStateValueOn : NSControlStateValueOff;
     if (_ready)
         return;
 
-    if (!accessibility || !inputMonitoring) {
-        NSString* missing = !accessibility && !inputMonitoring ? @"Còn thiếu 2 quyền" : (!accessibility ? @"Còn thiếu quyền Trợ năng" : @"Còn thiếu quyền Giám sát đầu vào");
-        [self showStatus:[missing stringByAppendingString:@". Đang chờ bạn bật công tắc…"] symbol:nil color:[NSColor secondaryLabelColor] waiting:YES];
+    if (!accessibility) {
+        [self showStatus:@"Còn thiếu quyền Trợ năng. Đang chờ bạn bật công tắc…" symbol:nil color:[NSColor secondaryLabelColor] waiting:YES];
         _primaryButton.enabled = NO;
         return;
     }

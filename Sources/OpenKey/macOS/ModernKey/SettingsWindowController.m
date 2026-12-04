@@ -231,7 +231,6 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
     NSLayoutConstraint* _aiLocalStatusHeight, *_aiLocalLoadHeight, *_aiLocalProblemHeight;     //the texts change: their height follows them
     AIClient* _aiTestClient;
     NSTextField* _accessibilityStatus;
-    NSTextField* _inputMonitoringStatus;
     NSButton* _checkUpdateButton;
 }
 
@@ -1799,10 +1798,8 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
 
 -(NSView*)sectionPermissions {
     _accessibilityStatus = [self statusLabel];
-    _inputMonitoringStatus = [self statusLabel];
     return [self sectionWithTitle:@"Quyền" rows:@[
         [self permissionRowWithTitle:@"Trợ năng" detail:@"Để thay chữ bạn gõ bằng chữ có dấu." status:_accessibilityStatus action:@selector(openAccessibility:)],
-        [self permissionRowWithTitle:@"Giám sát đầu vào" detail:@"Để biết bạn đang bấm phím nào." status:_inputMonitoringStatus action:@selector(openInputMonitoring:)],
     ]];
 }
 
@@ -1863,7 +1860,6 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
     [self reloadAI];
 
     [self showStatus:[AppPermissions accessibilityGranted] in:_accessibilityStatus];
-    [self showStatus:[AppPermissions inputMonitoringGranted] in:_inputMonitoringStatus];
 }
 
 -(void)showStatus:(BOOL)granted in:(NSTextField*)label {
@@ -1938,13 +1934,6 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
         [AppPermissions openAccessibilitySettings];
     else
         [AppPermissions requestAccessibility];
-}
-
--(void)openInputMonitoring:(id)sender {
-    if ([AppPermissions inputMonitoringGranted])
-        [AppPermissions openInputMonitoringSettings];
-    else
-        [AppPermissions requestInputMonitoring];
 }
 
 -(void)updateCheckButton {
