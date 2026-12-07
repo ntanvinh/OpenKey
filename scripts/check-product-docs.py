@@ -4,7 +4,7 @@
 Usage: python3 scripts/check-product-docs.py [repo-root]
 
 Standard library only. Prints one line per problem and exits 1 if there is any.
-Runs in the product-docs job of .github/workflows/msbuild.yml (see CLAUDE.md).
+Runs in .github/workflows/product-docs.yml (see CLAUDE.md).
 """
 import json
 import pathlib

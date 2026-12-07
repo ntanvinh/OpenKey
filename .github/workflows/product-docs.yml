@@ -1,0 +1,37 @@
+name: Product docs
+
+# README, positioning, the product.json files and the Windows README must agree that the app ships for macOS and Windows
+# (see CLAUDE.md). Only this check was kept from the old msbuild.yml: its Windows build duplicated windows-build.yml and ran
+# on every push, which used Windows runner minutes for nothing (GitHub paused Actions on this fork for its usage, 2026-12).
+
+on:
+  push:
+    branches: [ "master" ]
+    paths:
+      - "README.md"
+      - "marketing/**"
+      - "docs/vopenkey-ai/**"
+      - "Sources/OpenKey/win32/README.md"
+      - "scripts/check-product-docs.py"
+      - ".github/workflows/product-docs.yml"
+  pull_request:
+    branches: [ "master" ]
+    paths:
+      - "README.md"
+      - "marketing/**"
+      - "docs/vopenkey-ai/**"
+      - "Sources/OpenKey/win32/README.md"
+      - "scripts/check-product-docs.py"
+      - ".github/workflows/product-docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  product-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the docs and product files
+        run: python3 scripts/check-product-docs.py
