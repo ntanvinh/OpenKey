@@ -1,5 +1,11 @@
 # OpenKey Change Log
 
+##### VOpenKey 3.7.36 (build 114): (10/12/2026)
+- fix(secure-input): type Vietnamese with macOS' input source while secure input is on
+- ci: move product-docs check into its own workflow, drop msbuild.yml
+- fix(icon): inset the macOS app icon to Apple's 824 px grid with shadow
+- fix(permissions): require only Accessibility on macOS, drop Input Monitoring
+
 ##### VOpenKey 3.7.35 (build 113): (01/12/2026)
 - feat(macos): run on macOS 12 Monterey (2015 MacBook Pro and other older Macs)
 - feat(case-bar): standard icons for Sao chép and Tra từ điển (macOS and Windows)
