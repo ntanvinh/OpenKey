@@ -98,6 +98,12 @@ static TISInputSourceRef CopyABCSource(void) {
                                                             name:(__bridge NSString*)kTISNotifySelectedKeyboardInputSourceChanged
                                                           object:nil
                                               suspensionBehavior:NSNotificationSuspensionBehaviorDeliverImmediately];
+    //secure input released: a Vietnamese source of macOS picked by hand meanwhile would now convert every letter twice
+    [[NSNotificationCenter defaultCenter] addObserverForName:SecureInputMonitorDidChangeNotification object:nil
+                                                       queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
+        if (![SecureInputMonitor isSecureInputOn])
+            [self enforce];
+    }];
     [self enforce];
 }
 
@@ -109,8 +115,9 @@ static TISInputSourceRef CopyABCSource(void) {
 +(BOOL)enforce {
     if (!vForceABC || vLanguage != 1)
         return NO;
-    //macOS' Vietnamese source stands in on purpose while a background app holds secure input
-    if ([SecureInputMonitor isFallbackActive])
+    //While secure input is on OpenKey sees no key, so nothing is converted twice: macOS' Vietnamese source stands in on purpose then
+    //(SecureInputMonitor), or the person picked it by hand to type Vietnamese at all. Looked at again when secure input is released.
+    if ([SecureInputMonitor isFallbackActive] || [SecureInputMonitor isSecureInputOn])
         return NO;
 
     TISInputSourceRef current = TISCopyCurrentKeyboardInputSource();

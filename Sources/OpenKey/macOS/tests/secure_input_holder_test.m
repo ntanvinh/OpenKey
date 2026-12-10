@@ -10,6 +10,7 @@
 
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <objc/message.h>
 #import "SecureInputMonitor.h"
 #import "SuggestionController.h"
 #import "Diagnostics.h"
@@ -508,12 +509,13 @@ static void WaitUntil(BOOL (^condition)(void)) {
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
 }
 
-//macOS names the application in FRONT. So "an ordinary application that is not in front holds secure input", which makes macOS' Vietnamese
-//input source take over, is true only when the name is that of an application that is not in front for good: for a moment after the person
-//switched to another application macOS still names the one before, and the input source must not move for that.
+//Whoever holds secure input, OpenKey sees no key: macOS' Vietnamese input source types in its place in the application in front (owner,
+//2026-12-10), but never where a secret is typed (a password field there, found through Accessibility and looked at again every second, the
+//password prompts of macOS, the lock screen), and not before the field has been looked at
 static void TestFallbackDelay(void) {
-    printf("-- macOS' input source takes over only for a holder that stays\n");
+    printf("-- macOS' input source types Vietnamese while secure input is on, never in a password field\n");
     pid_t front = [NSWorkspace sharedWorkspace].frontmostApplication.processIdentifier;
+    NSRunningApplication* frontApp = [NSRunningApplication runningApplicationWithProcessIdentifier:front];
     NSRunningApplication* background = nil;
     for (NSRunningApplication* app in RegularApplications()) {
         if (app.processIdentifier != front) {
@@ -521,8 +523,8 @@ static void TestFallbackDelay(void) {
             break;
         }
     }
-    if (front <= 0 || background == nil) {
-        printf("   (no application in front and a second ordinary one: skipped)\n");
+    if (front <= 0 || front == getpid() || frontApp.activationPolicy != NSApplicationActivationPolicyRegular || background == nil) {
+        printf("   (no ordinary application in front and a second ordinary one: skipped)\n");
         return;
     }
     vLanguage = 1;
@@ -535,59 +537,160 @@ static void TestFallbackDelay(void) {
     double d = SecureInputFallbackDelay;
     fakeNow = 100;
     [SecureInputMonitor setClockForTesting:^NSTimeInterval { return fakeNow; }];
+    [SecureInputMonitor setFrontmostApplicationForTesting:^pid_t { return front; }];   //the person may switch while this runs
     [SecureInputSuspect setApplicationsProvider:^NSArray<NSDictionary*>* { return @[]; }];
+
+    //what Accessibility says about the field that has the keyboard, per application
+    NSMutableArray<NSNumber*>* asked = [NSMutableArray array];
+    NSMutableDictionary<NSNumber*, NSNumber*>* verdicts = [NSMutableDictionary dictionary];
+    [SecureInputMonitor setFieldVerdictProvider:^SensitiveFieldVerdict(pid_t pid) {
+        @synchronized (asked) {
+            [asked addObject:@(pid)];
+            NSNumber* verdict = verdicts[@(pid)];
+            return verdict != nil ? (SensitiveFieldVerdict)verdict.integerValue : SensitiveFieldNormal;
+        }
+    }];
+    NSUInteger (^askedCount)(void) = ^NSUInteger { @synchronized (asked) { return asked.count; } };
+    void (^setVerdict)(pid_t, SensitiveFieldVerdict) = ^(pid_t pid, SensitiveFieldVerdict verdict) {
+        @synchronized (asked) { verdicts[@(pid)] = @(verdict); }
+    };
+    BOOL (^active)(void) = ^BOOL { return [SecureInputMonitor isFallbackActive]; };
+    //looks at the situation and waits until the answer about the field (if one was asked) has come back to the main thread
+    void (^settle)(void) = ^{
+        Evaluate();
+        WaitUntil(^BOOL { return !((BOOL (*)(id, SEL))objc_msgSend)([SecureInputMonitor class], NSSelectorFromString(@"fieldQueryInFlight")); });
+    };
+
     [SecureInputMonitor start];
     Evaluate();
-    CHECK(d >= 0.5 && d <= 3);                                                  //long enough for the lag of a switch, short for a real holder
+    CHECK(d >= 0.5 && d <= 3);                                                  //long enough to look at the field, short for the person
+    CHECK(![SecureInputMonitor isSecureInputOn]);
 
-    //macOS names an ordinary application that is not in front: not yet
+    //secure input goes on, macOS names the application in front (whoever really holds it): not before its field has been looked at,
+    //however long that takes
     fakeSecure = YES;
-    fakeHolderPID = background.processIdentifier;
-    Evaluate();
-    CHECK(![SecureInputMonitor isFallbackActive] && fakeSelections == 0);
-    fakeNow = 100 + 0.8 * d;
-    Evaluate();
-    CHECK(![SecureInputMonitor isFallbackActive] && fakeSelections == 0);
-
-    //the name catches up with the application in front (what it does within a moment of a switch): nothing was handed over...
     fakeHolderPID = front;
-    fakeNow = 100 + 0.9 * d;
     Evaluate();
-    CHECK(![SecureInputMonitor isFallbackActive] && fakeSelections == 0);
-    //...and the wait starts again when the other name comes back, the time before does not count
-    fakeHolderPID = background.processIdentifier;
-    fakeNow = 100 + 1.0 * d;
-    Evaluate();
-    fakeNow = 100 + 1.9 * d;
-    Evaluate();
-    CHECK(![SecureInputMonitor isFallbackActive] && fakeSelections == 0);
-
-    //named for the whole delay without a break: macOS' Vietnamese source takes over
-    fakeNow = 100 + 2.0 * d;
-    Evaluate();
-    CHECK([SecureInputMonitor isFallbackActive]);
+    CHECK([SecureInputMonitor isSecureInputOn]);
+    fakeNow = 100 + 5 * d;
+    Evaluate();                                                                 //(the answer has not been delivered to the main thread yet)
+    CHECK(!active() && fakeSelections == 0);
+    CHECK(askedCount() <= 1);
+    //an ordinary field: the wait starts with the answer, and macOS' source takes over once it has run, the one closest to the input type
+    settle();
+    CHECK(askedCount() == 1 && !active());
+    fakeNow = 100 + 5.8 * d;
+    settle();
+    CHECK(!active() && fakeSelections == 0);
+    fakeNow = 100 + 6.01 * d;
+    settle();
+    CHECK(active());
     CHECK(fakeSelections == 1 && [fakeSelectedSource isEqualToString:@"com.apple.inputmethod.VietnameseIM.VietnameseTelex"]);
+    CHECK(![SecureInputMonitor isOpenKeyBlind]);
+    CHECK([[SecureInputMonitor statusDescription] containsString:@"bộ gõ Vietnamese của macOS"]);
 
-    //it gives the input source back at once when the name is that of the application in front again
-    fakeHolderPID = front;
-    fakeNow = 100 + 2.1 * d;
-    Evaluate();
-    CHECK(![SecureInputMonitor isFallbackActive]);
-    CHECK(fakeSelections == 2 && [fakeSelectedSource isEqualToString:@"com.apple.keylayout.ABC"]);
+    //the field is looked at again, but not at every poll
+    NSUInteger before = askedCount();
+    settle();
+    settle();
+    CHECK(askedCount() == before);
+    //the person moves into a password field of the same application: found within a second, the input source goes back at once
+    setVerdict(front, SensitiveFieldSensitive);
+    fakeNow += 1.1;
+    settle();
+    CHECK(askedCount() == before + 1);
+    CHECK(!active() && fakeSelections == 2 && [fakeSelectedSource isEqualToString:@"com.apple.keylayout.ABC"]);
+    CHECK([SecureInputMonitor isOpenKeyBlind]);
+    CHECK([[SecureInputMonitor statusDescription] containsString:@"tạm chuyển sang tiếng Anh"]);
+    //out of the password field again: back after the delay
+    setVerdict(front, SensitiveFieldNormal);
+    fakeNow += 1.1;
+    settle();
+    CHECK(askedCount() == before + 2 && !active());
+    fakeNow += d + 0.01;
+    settle();
+    CHECK(active() && fakeSelections == 3);
 
-    //and when secure input is released
+    //for a moment after a switch macOS still names the application before (not in front any more): nothing moves
     fakeHolderPID = background.processIdentifier;
-    fakeNow = 100 + 3.0 * d;
+    fakeNow += 0.2;
+    settle();
+    CHECK(active() && fakeSelections == 3);
+    //and the application now in front has not been looked at yet: nothing moves either until it has
+    fakeHolderPID = front;
+    fakeNow += 0.2;
     Evaluate();
-    fakeNow = 100 + 4.0 * d;
-    Evaluate();
-    CHECK([SecureInputMonitor isFallbackActive]);
+    CHECK(active() && fakeSelections == 3);
+    settle();
+    CHECK(active() && fakeSelections == 3);
+
+    //the password prompts of macOS (a program that is not an application) and the lock screen: given back at once
+    NSTask* prompt = [NSTask launchedTaskWithLaunchPath:@"/bin/sleep" arguments:@[@"150"]];
+    fakeHolderPID = prompt.processIdentifier;
+    settle();
+    CHECK(!active() && [fakeSelectedSource isEqualToString:@"com.apple.keylayout.ABC"]);
+    fakeHolderPID = front;
+    fakeNow += 1.1;
+    settle();
+    CHECK(!active());
+    fakeNow += d + 0.01;
+    settle();
+    CHECK(active());
+    fakeLocked = YES;
+    settle();
+    CHECK(!active());
+    fakeLocked = NO;
+    [prompt terminate];
+    [prompt waitUntilExit];
+
+    //OpenKey in English: nothing to hand over
+    vLanguage = 0;
+    fakeNow += 5 * d;
+    settle();
+    settle();
+    CHECK(!active());
+    vLanguage = 1;
+    fakeNow += 1.1;
+    settle();
+    fakeNow += d + 0.01;
+    settle();
+    CHECK(active());
+
+    //the hidden switch turned off: nothing either
+    [[NSUserDefaults standardUserDefaults] setBool:NO forKey:@"vSecureInputFallback"];
+    settle();
+    CHECK(!active());
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"vSecureInputFallback"];
+    fakeNow += 1.1;
+    settle();
+    fakeNow += d + 0.01;
+    settle();
+    CHECK(active());
+
+    //released: the input source is given back
     fakeSecure = NO;
-    Evaluate();
-    CHECK(![SecureInputMonitor isFallbackActive]);
+    settle();
+    CHECK(!active() && ![SecureInputMonitor isSecureInputOn]);
     CHECK([fakeSelectedSource isEqualToString:@"com.apple.keylayout.ABC"]);
 
+    //a new stretch in which a password field already has the keyboard when secure input goes on (what a password field does): never
+    //handed over
+    setVerdict(front, SensitiveFieldSensitive);
+    int selections = fakeSelections;
+    fakeSecure = YES;
+    fakeHolderPID = front;
+    settle();
+    fakeNow += 5 * d;
+    settle();
+    fakeNow += 5 * d;
+    settle();
+    CHECK(!active() && fakeSelections == selections);
+    fakeSecure = NO;
+    settle();
+
     [SecureInputMonitor stop];
+    [SecureInputMonitor setFieldVerdictProvider:nil];
+    [SecureInputMonitor setFrontmostApplicationForTesting:nil];
     [SecureInputMonitor setClockForTesting:nil];
     [SecureInputSuspect setApplicationsProvider:nil];
 }

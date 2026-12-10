@@ -9,8 +9,8 @@
 //  Left alone on purpose:
 //  - other languages (Japanese, Chinese...): they are not "two Vietnamese input methods", and the setting that turns
 //    VOpenKey off when macOS types another language already handles them;
-//  - the secure input fallback (SecureInputMonitor), which switches to macOS' Vietnamese source on purpose while a
-//    background app holds secure input;
+//  - the whole time secure input is on (SecureInputMonitor): VOpenKey sees no key then, macOS' Vietnamese source types in its
+//    place on purpose, or the person picked it by hand; looked at again once secure input is released;
 //  - plain keyboard layouts such as ABC, US, Dvorak, macOS' "Vietnamese" layout of keys and Unicode Hex Input: they
 //    convert nothing.
 //

@@ -4,21 +4,22 @@
 //
 //  While any app holds macOS "secure event input" (password fields, Terminal's "Secure Keyboard Entry", or an app
 //  that forgot to release it) macOS hides every key event from event taps, so OpenKey cannot convert anything.
-//  This is by design and cannot be worked around from an event tap. What this class does instead:
-//  - the app being typed in is the one holding secure input (or a system prompt / the lock screen does):
-//    the status icon shows English until it is released.
-//  - another, ordinary app in the background holds it: macOS' own Vietnamese input source takes over typing, and
-//    OpenKey takes over again when secure input is released.
-//  macOS' Vietnamese input source also converts what is typed into a password field, so it is never switched on
-//  for the first case. The saved language setting is left alone on purpose: changing it would also teach Smart
-//  Switch Key that the app holding secure input is an English app.
+//  This is by design and cannot be worked around from an event tap. What this class does instead (owner, 2026-12-10: Vietnamese must
+//  still be typed while secure input is on, whoever holds it):
+//  - while VOpenKey AI is in Vietnamese, macOS' own Vietnamese input source (Telex/VNI, picked from the input type) types in its place
+//    in the application in front, and OpenKey takes over again when secure input is released.
+//  - except where a secret is typed, because macOS' input source would convert it too: a password field in the application in front
+//    (asked through Accessibility, and asked again every second while macOS' source types), the password prompts of macOS, the lock
+//    screen, a terminal with Secure Keyboard Entry on, a helper or menu bar application. The status icon then shows English.
+//  The saved language setting is left alone on purpose: changing it would also teach Smart Switch Key that the app holding secure
+//  input is an English app.
 //
 //  CAUTION, measured 2026-11-09 on macOS 15: the process number macOS gives (kCGSSessionSecureInputPID) is the one of the
 //  application in FRONT, not of the one that holds secure input. With a process in the background holding it (a command line
 //  tool and an accessory application were tried) macOS named the front application, named the next one as soon as the person
 //  switched, and never named the real holder. So the name is a fact only where something confirms it (see SecureInputHolder
-//  doubt), and the "ordinary app in the background" case above shows up only for the moment between a switch of the front
-//  application and the next poll.
+//  doubt). Until 2026-12-10 macOS' input source took over only for "an ordinary app in the background", which for that reason never
+//  happened: the rule now looks at where the person types instead.
 //
 
 #ifndef SecureInputMonitor_h
@@ -28,9 +29,8 @@
 #import "SecureInputHolder.h"
 #import "SensitiveField.h"
 
-// How long macOS' own Vietnamese input source has to be wanted without a break before it takes over (seconds). The process number
-// macOS names is the one of the application in front, so for a moment after a switch of the front application it still names the
-// one before: that is not "another application in the background holds secure input" and must not move the input source.
+// How long macOS' own Vietnamese input source has to be wanted without a "no" in between before it takes over (seconds): a password field
+// that gets the keyboard at the moment secure input goes on is found out before anything is typed in it.
 extern const NSTimeInterval SecureInputFallbackDelay;
 
 // Asks whether the field that has the keyboard in an application holds a secret (SensitiveField is what VOpenKey AI passes). Called off
@@ -51,12 +51,18 @@ extern NSString* const SecureInputMonitorDidChangeNotification;
 
 // For tests: the clock the monitor measures time with (seconds, steady). nil puts the system clock back.
 +(void)setClockForTesting:(NSTimeInterval (^)(void))clock;
+// For tests: the process number of the application in front. nil puts NSWorkspace back.
++(void)setFrontmostApplicationForTesting:(pid_t (^)(void))frontmost;
 
 // YES while secure input is on and nothing types Vietnamese in OpenKey's place: the icon should show English.
 +(BOOL)isOpenKeyBlind;
 
 // YES while macOS' own Vietnamese input source is standing in for OpenKey. OpenKey must leave keys alone then.
 +(BOOL)isFallbackActive;
+
+// YES while secure input is on (whether or not macOS' input source stands in): OpenKey sees no key, so a Vietnamese input source of
+// macOS that the person picks by hand cannot convert anything twice and must be left alone.
++(BOOL)isSecureInputOn;
 
 // To be called when a key event reached the event tap while the fallback is active: keys only reach an event tap
 // once secure input is released, so OpenKey should take over again without waiting for the next poll.
