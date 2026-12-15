@@ -102,6 +102,8 @@
 		5EC0DE3020261016001C /* AILocalSetup.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE3020261016001B /* AILocalSetup.m */; };
 		5EC0DE30202610160020 /* AILocalSetupController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE3020261016001F /* AILocalSetupController.m */; };
 		5EC0DE30202610160022 /* local-models.json in Resources */ = {isa = PBXBuildFile; fileRef = 5EC0DE30202610160021 /* local-models.json */; };
+		5EC0DE402026121200010002 /* mcp.json in Resources */ = {isa = PBXBuildFile; fileRef = 5EC0DE402026121200010001 /* mcp.json */; };
+		5EC0DE402026121200010004 /* mcp-server.mjs in Resources */ = {isa = PBXBuildFile; fileRef = 5EC0DE402026121200010003 /* mcp-server.mjs */; };
 		5EC0DE32202611220002 /* DictCatalog.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE32202611220001 /* DictCatalog.cpp */; };
 		5EC0DE32202611220005 /* DictInflate.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE32202611220004 /* DictInflate.cpp */; };
 		5EC0DE32202611220008 /* DictStore.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE32202611220007 /* DictStore.cpp */; };
@@ -320,6 +322,8 @@
 		5EC0DE3020261016001D /* AILocalSetupController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AILocalSetupController.h; sourceTree = "<group>"; };
 		5EC0DE3020261016001F /* AILocalSetupController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AILocalSetupController.m; sourceTree = "<group>"; };
 		5EC0DE30202610160021 /* local-models.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = local-models.json; path = ai/local-models.json; sourceTree = "<group>"; };
+		5EC0DE402026121200010001 /* mcp.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = mcp.json; path = mcp.json; sourceTree = "<group>"; };
+		5EC0DE402026121200010003 /* mcp-server.mjs */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "mcp-server.mjs"; path = "mcp-server.mjs"; sourceTree = "<group>"; };
 		5EC0DE31202610180001 /* AILocalControl.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AILocalControl.h; sourceTree = "<group>"; };
 		5EC0DE31202610180003 /* AILocalControl.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AILocalControl.m; sourceTree = "<group>"; };
 		5EC0DE32202611220001 /* DictCatalog.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DictCatalog.cpp; sourceTree = "<group>"; };
@@ -369,6 +373,8 @@
 			isa = PBXGroup;
 			children = (
 				5EC0DE19202610140001 /* lss-logo.png */,
+				5EC0DE402026121200010001 /* mcp.json */,
+				5EC0DE402026121200010003 /* mcp-server.mjs */,
 				234F70AB21FB50BD00D2F2CA /* StatusEng.png */,
 				234F70A921FB50BC00D2F2CA /* StatusEng@2x.png */,
 				234F70A821FB50BC00D2F2CA /* StatusHighlightedEng.png */,
@@ -726,6 +732,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				5EC0DE30202610160022 /* local-models.json in Resources */,
+				5EC0DE402026121200010002 /* mcp.json in Resources */,
+				5EC0DE402026121200010004 /* mcp-server.mjs in Resources */,
 				5EC0DE32202611220011 /* catalog.json in Resources */,
 				5EC0DE19202610140004 /* default-snippets.json in Resources */,
 				5EC0DE19202610140002 /* lss-logo.png in Resources */,

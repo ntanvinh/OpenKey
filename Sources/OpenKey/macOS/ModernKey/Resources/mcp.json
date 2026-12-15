@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "vopenkey-ai",
+  "name": "VOpenKey AI",
+  "mentionHandle": "vopenkey-ai",
+  "serverKey": "vopenkey_ai",
+  "version": "1.0.0",
+  "category": "productivity",
+  "description": "Native macOS Vietnamese input method (Telex/VNI) with AI writing assistant, snippets, and dictionary.",
+  "bundleId": "vn.io.lssoft.vopenkey",
+  "scope": "public",
+  "bridgeKind": "macos-native",
+  "transport": "stdio",
+  "command": "node",
+  "args": [
+    "${APP_RESOURCES}/mcp-server.mjs"
+  ],
+  "processNames": [
+    "VOpenKey AI",
+    "OpenKey"
+  ],
+  "preferencesDomain": "vn.io.lssoft.vopenkey",
+  "writablePreferences": [
+    "InputType",
+    "CodeTable",
+    "ModernOrthography",
+    "QuickTelex",
+    "SpellingCheck",
+    "FreeMark",
+    "GrayIcon",
+    "SmartSwitch"
+  ]
+}

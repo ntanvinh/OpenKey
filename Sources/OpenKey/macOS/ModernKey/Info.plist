@@ -45,5 +45,13 @@
 	<string>Main</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>MCPServerCommand</key>
+	<string>node</string>
+	<key>MCPServerArgs</key>
+	<array>
+		<string>${APP_RESOURCES}/mcp-server.mjs</string>
+	</array>
+	<key>MCPServerManifest</key>
+	<string>Contents/Resources/mcp.json</string>
 </dict>
 </plist>

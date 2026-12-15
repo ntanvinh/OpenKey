@@ -1,6 +1,7 @@
 # OpenKey Change Log
 
 ##### VOpenKey 3.7.37 (build 115): (15/12/2026)
+- feat(mcp): bundle the VOpenKey AI MCP server in the macOS app
 - fix(panels): keep the suggestion bar above always-on-top chat windows
 
 ##### VOpenKey 3.7.36 (build 114): (10/12/2026)
