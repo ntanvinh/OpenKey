@@ -71,6 +71,8 @@ int main(void) {
             Spin(1.2);
             CHECK(fabs(panel.alphaValue - 0.15) < 0.01, "reopened bar must eventually fade");
             CHECK(panel.ignoresMouseEvents && !panel.canBecomeKeyWindow, "bar must preserve click through and typing focus");
+            //over always-on-top chat boxes (VAssistant is at floating + 1): floatingPanel must not pull the level back to 3
+            CHECK(panel.level == NSPopUpMenuWindowLevel, "bar must stay at the pop-up menu level, over floating windows");
             [panel orderOut:nil];
         }
         pointer = NSMakePoint(30000, 30000);

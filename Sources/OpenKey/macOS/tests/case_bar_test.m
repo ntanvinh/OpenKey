@@ -341,6 +341,7 @@ int main(int argc, const char* argv[]) {
         sPasted = nil;
         Present(@"xin chào thế giới", YES);
         CaseBarPanel* panel = [CaseBar panel];
+        CHECK(panel.level == NSPopUpMenuWindowLevel, "the list stays over floating windows: level %ld", (long)panel.level);
         CGFloat height = panel.frame.size.height;
         CGFloat rowY = height - (5 + 26 * 2 + 13); //third row from the top (first case style)
         NSEvent* down = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSMakePoint(80, rowY) modifierFlags:0 timestamp:0

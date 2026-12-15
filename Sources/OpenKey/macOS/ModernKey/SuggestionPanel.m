@@ -185,8 +185,8 @@ static NSImage* BarMask(void) {
         self.opaque = NO;
         self.backgroundColor = [NSColor clearColor];
         self.hasShadow = YES;
-        self.level = NSPopUpMenuWindowLevel;
         self.floatingPanel = YES;
+        self.level = NSPopUpMenuWindowLevel;    //after floatingPanel, which puts the level back to NSFloatingWindowLevel
         self.hidesOnDeactivate = NO;
         self.ignoresMouseEvents = YES;
         self.releasedWhenClosed = NO;

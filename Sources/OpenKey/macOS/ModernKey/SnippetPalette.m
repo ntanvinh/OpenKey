@@ -258,8 +258,8 @@ static NSView* HorizontalLine(NSRect frame) {
     _panel.opaque = NO;
     _panel.backgroundColor = [NSColor clearColor];
     _panel.hasShadow = YES;
-    _panel.level = NSStatusWindowLevel;
     _panel.floatingPanel = YES;
+    _panel.level = NSStatusWindowLevel;    //after floatingPanel, which puts the level back to NSFloatingWindowLevel
     _panel.hidesOnDeactivate = NO;
     _panel.releasedWhenClosed = NO;
     _panel.animationBehavior = NSWindowAnimationBehaviorNone;

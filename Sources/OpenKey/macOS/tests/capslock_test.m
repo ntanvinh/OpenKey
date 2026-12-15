@@ -158,6 +158,7 @@ static void TestMonitor(void) {
     CHECK(!toast.canBecomeKeyWindow && !toast.canBecomeMainWindow);
     CHECK(toast.ignoresMouseEvents);
     CHECK(toast.isFloatingPanel);
+    CHECK(toast.level == NSPopUpMenuWindowLevel);     //floatingPanel must not pull it back to the floating level
     CHECK((toast.styleMask & NSWindowStyleMaskNonactivatingPanel) != 0);
     CHECK(toast.frame.origin.x < -20000);           //offscreen: not on the screen of whoever runs the test
     CHECK(toast.frame.size.width > 120 && toast.frame.size.width < 400);
