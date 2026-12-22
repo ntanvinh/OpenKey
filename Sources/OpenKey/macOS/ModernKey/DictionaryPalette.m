@@ -99,11 +99,16 @@ static NSColor* BadgeBackgroundColor(BOOL accent) {
 //frozen at the appearance it was created in.
 @interface VOKDictBadgeView : NSView
 @property(nonatomic, strong) NSColor* fill;
+@property(nonatomic, strong) NSTextField* label;
 @end
 
 @implementation VOKDictBadgeView
 -(BOOL)allowsVibrancy { return NO; }
 -(BOOL)wantsUpdateLayer { return YES; }
+-(void)setFill:(NSColor*)fill {
+    _fill = fill;
+    self.needsDisplay = YES;
+}
 -(void)updateLayer {
     [self.effectiveAppearance performAsCurrentDrawingAppearance:^{
         self.layer.backgroundColor = self.fill.CGColor;
@@ -116,7 +121,7 @@ static NSColor* BadgeBackgroundColor(BOOL accent) {
 
 static CGFloat const kBadgeHeight = 18;
 
-static NSView* DictBadge(NSString* text, NSColor* textColor, NSColor* fill, CGFloat minW, CGFloat maxW, CGFloat x, CGFloat y) {
+static VOKDictBadgeView* DictBadge(NSString* text, NSColor* textColor, NSColor* fill, CGFloat minW, CGFloat maxW, CGFloat x, CGFloat y) {
     NSFont* font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightSemibold];
     NSTextField* label = [NSTextField labelWithString:text ?: @""];
     label.font = font;
@@ -128,6 +133,7 @@ static NSView* DictBadge(NSString* text, NSColor* textColor, NSColor* fill, CGFl
     VOKDictBadgeView* box = [[VOKDictBadgeView alloc] initWithFrame:NSMakeRect(x, y, w, kBadgeHeight)];
     box.wantsLayer = YES;
     box.fill = fill;
+    box.label = label;
     CGFloat lh = ceil(NSHeight(label.frame));
     label.frame = NSMakeRect(5, floor((kBadgeHeight - lh) / 2.0), w - 10, lh);
     [box addSubview:label];
@@ -145,21 +151,48 @@ static NSString* SafeDisplayText(NSString* s) {
     return s ?: @"";
 }
 
-#pragma mark - Custom Table Row & Panel
+#pragma mark - Custom Table Row, Cell & Panel
+
+@interface VOKDictResultCellView : NSTableCellView
+@property (nonatomic, strong) NSTextField* titleLabel;
+@property (nonatomic, strong) NSTextField* subtitleLabel;
+@property (nonatomic, strong) VOKDictBadgeView* badgeView;
+@property (nonatomic, assign) BOOL isExact;
+@end
+
+@implementation VOKDictResultCellView
+-(void)setBackgroundStyle:(NSBackgroundStyle)backgroundStyle {
+    [super setBackgroundStyle:backgroundStyle];
+    BOOL emphasized = (backgroundStyle == NSBackgroundStyleEmphasized);
+    self.titleLabel.textColor = emphasized ? [NSColor alternateSelectedControlTextColor] : PrimaryTextColor();
+    self.subtitleLabel.textColor = emphasized
+        ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.84]
+        : SecondaryTextColor();
+    if (self.badgeView != nil) {
+        self.badgeView.label.textColor = emphasized
+            ? [NSColor alternateSelectedControlTextColor]
+            : (self.isExact ? [NSColor systemBlueColor] : SecondaryTextColor());
+        self.badgeView.fill = emphasized
+            ? [[NSColor alternateSelectedControlTextColor] colorWithAlphaComponent:0.22]
+            : BadgeBackgroundColor(self.isExact);
+    }
+}
+@end
 
 @interface VOKDictRowView : NSTableRowView
 @end
 
 @implementation VOKDictRowView
+-(BOOL)isEmphasized { return YES; }
+-(NSBackgroundStyle)interiorBackgroundStyle {
+    return self.selected ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal;
+}
 -(void)drawSelectionInRect:(NSRect)dirtyRect {
     if (self.selectionHighlightStyle == NSTableViewSelectionHighlightStyleNone)
         return;
     NSRect rect = NSInsetRect(self.bounds, 8, 2);
     NSBezierPath* path = [NSBezierPath bezierPathWithRoundedRect:rect xRadius:7 yRadius:7];
-    if (self.emphasized)
-        [[NSColor.controlAccentColor colorWithAlphaComponent:0.92] setFill];
-    else
-        [[NSColor.controlAccentColor colorWithAlphaComponent:0.22] setFill];
+    [[NSColor.controlAccentColor colorWithAlphaComponent:0.92] setFill];
     [path fill];
 }
 @end
@@ -167,6 +200,7 @@ static NSString* SafeDisplayText(NSString* s) {
 @interface VOKDictPanel : NSPanel
 @property (nonatomic, copy) void (^onCancelKey)(void);
 @property (nonatomic, copy) void (^onSpeakKey)(void);
+@property (nonatomic, copy) void (^onQuickSelectIndex)(NSInteger index);
 @end
 
 @implementation VOKDictPanel
@@ -175,13 +209,21 @@ static NSString* SafeDisplayText(NSString* s) {
 -(void)cancelOperation:(id)sender {
     if (self.onCancelKey) self.onCancelKey();
 }
-//⌘P reads the word aloud, also while the search field has the keyboard (the field would not use it: there is nothing to print here)
+//⌘P reads the word aloud, ⌘1-⌘9 quick-selects a result row, also while the search field has focus
 -(BOOL)performKeyEquivalent:(NSEvent*)event {
     NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask &
                                  (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
-    if (flags == NSEventModifierFlagCommand && [event.charactersIgnoringModifiers.lowercaseString isEqualToString:@"p"]) {
+    NSString* key = event.charactersIgnoringModifiers.lowercaseString;
+    if (flags == NSEventModifierFlagCommand && [key isEqualToString:@"p"]) {
         if (self.onSpeakKey) self.onSpeakKey();
         return YES;
+    }
+    if (flags == NSEventModifierFlagCommand && key.length == 1) {
+        unichar ch = [key characterAtIndex:0];
+        if (ch >= '1' && ch <= '9') {
+            if (self.onQuickSelectIndex) self.onQuickSelectIndex((NSInteger)(ch - '1'));
+            return YES;
+        }
     }
     return [super performKeyEquivalent:event];
 }
@@ -260,6 +302,7 @@ static NSString* SafeDisplayText(NSString* s) {
     NSInteger _selectedRow;
     NSUInteger _searchGeneration;
     BOOL _closing;
+    NSTimer* _copyResetTimer;
 }
 
 +(instancetype)shared {
@@ -307,6 +350,7 @@ static NSString* SafeDisplayText(NSString* s) {
 }
 
 -(void)dealloc {
+    [_copyResetTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -349,6 +393,7 @@ static NSString* SafeDisplayText(NSString* s) {
     __weak DictionaryPalette* weakSelf = self;
     _panel.onCancelKey = ^{ [weakSelf handleEscape]; };
     _panel.onSpeakKey = ^{ [weakSelf speakCurrentWord]; };
+    _panel.onQuickSelectIndex = ^(NSInteger index) { [weakSelf selectHitAtIndex:index]; };
     [_panel setAccessibilityLabel:@"Từ điển VOpenKey AI"];
 
     _effectView = [[NSVisualEffectView alloc] initWithFrame:frame];
@@ -475,9 +520,8 @@ static NSString* SafeDisplayText(NSString* s) {
     _resultsScroll.documentView = _resultsTable;
     [_lookupContainer addSubview:_resultsScroll];
 
-    _columnSep = [[NSView alloc] initWithFrame:NSZeroRect];
-    _columnSep.wantsLayer = YES;
-    _columnSep.layer.backgroundColor = [NSColor separatorColor].CGColor;
+    _columnSep = VOKSeparator();
+    _columnSep.translatesAutoresizingMaskIntoConstraints = YES;
     [_lookupContainer addSubview:_columnSep];
 
     // Right definition pane
@@ -613,7 +657,7 @@ static NSString* SafeDisplayText(NSString* s) {
     _footerLeftLabel = DictLabel(@"", 11.5, NSFontWeightRegular, SecondaryTextColor());
     [_footerBar addSubview:_footerLeftLabel];
 
-    _footerRightLabel = DictLabel(@"↑↓ Chọn từ · ⌘1–9 Chọn nhanh · Esc Đóng", 11.5, NSFontWeightRegular, SecondaryTextColor());
+    _footerRightLabel = DictLabel(@"↑↓ Chọn · ⌘1–9 Chọn nhanh · ⌘P Phát âm · Esc Đóng", 11.5, NSFontWeightRegular, SecondaryTextColor());
     _footerRightLabel.alignment = NSTextAlignmentRight;
     [_footerBar addSubview:_footerRightLabel];
 }
@@ -679,8 +723,8 @@ static NSString* SafeDisplayText(NSString* s) {
 
     _footerSep.frame = NSMakeRect(0, footerH, w, 1);
     _footerBar.frame = NSMakeRect(0, 0, w, footerH);
-    _footerLeftLabel.frame = NSMakeRect(16, 6, 390, 18);
-    _footerRightLabel.frame = NSMakeRect(w - 340, 6, 324, 18);
+    _footerLeftLabel.frame = NSMakeRect(16, 6, 360, 18);
+    _footerRightLabel.frame = NSMakeRect(w - 376, 6, 360, 18);
 }
 
 #pragma mark - Presentation & Mode Switching
@@ -693,7 +737,7 @@ static NSString* SafeDisplayText(NSString* s) {
     if (sTypingBoundary) sTypingBoundary();
 
     // Update dark/light backing layer color cleanly when opening
-    _veilView.layer.backgroundColor = VeilColor().CGColor;
+    _veilView.needsDisplay = YES;
     _catalogItems = [_service allDictionaries];
 
     BOOL hasDicts = [_service hasInstalledDictionary];
@@ -778,6 +822,8 @@ static NSString* SafeDisplayText(NSString* s) {
 -(void)hide {
     if (_closing || !_panel.visible) return;
     _closing = YES;
+    [_copyResetTimer invalidate];
+    _copyResetTimer = nil;
     [[WordSpeaker shared] stop];
     [_panel orderOut:nil];
     _closing = NO;
@@ -815,7 +861,7 @@ static NSString* SafeDisplayText(NSString* s) {
         [self updateDownloadSelectedButton];
         _footerRightLabel.stringValue = @"Esc Đóng · Hỗ trợ StarDict .zip / .ifo";
     } else {
-        _footerRightLabel.stringValue = @"↑↓ Chọn từ · ⌘P Phát âm · ⏎ Chép nghĩa · Esc Đóng";
+        _footerRightLabel.stringValue = @"↑↓ Chọn · ⌘1–9 Chọn nhanh · ⌘P Phát âm · Esc Đóng";
     }
     [self updateFooterStatus];
 }
@@ -983,6 +1029,8 @@ static NSString* SafeDisplayText(NSString* s) {
     _defSummaryLabel.stringValue = defs.count == 1
         ? defs[0].dictName
         : [NSString stringWithFormat:@"Khớp ở %lu bộ từ điển", (unsigned long)defs.count];
+    [_copyResetTimer invalidate];
+    _copyResetTimer = nil;
     [_copyDefButton setTitle:@"Sao chép nghĩa"];
     [self updateSpeakerForHit:hit definitions:defs];
 
@@ -1195,6 +1243,14 @@ static NSParagraphStyle* HangingStyle(CGFloat first, CGFloat head, CGFloat befor
         _footerLeftLabel.stringValue = @"Chưa có giọng đọc tiếng Anh · Cài ở Cài đặt › Trợ năng";
 }
 
+-(void)selectHitAtIndex:(NSInteger)index {
+    if (_showingManager || index < 0 || index >= (NSInteger)_hits.count)
+        return;
+    [_resultsTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)index] byExtendingSelection:NO];
+    [_resultsTable scrollRowToVisible:(NSUInteger)index];
+    [self displayHitAtRow:index];
+}
+
 -(void)copyDefinitionPressed:(id)sender {
     NSString* text = _definitionView.string;
     if (text.length == 0) return;
@@ -1202,6 +1258,14 @@ static NSParagraphStyle* HangingStyle(CGFloat first, CGFloat head, CGFloat befor
     [pb clearContents];
     [pb setString:text forType:NSPasteboardTypeString];
     [_copyDefButton setTitle:@"Đã chép"];
+    [_copyResetTimer invalidate];
+    __weak DictionaryPalette* weakSelf = self;
+    _copyResetTimer = [NSTimer scheduledTimerWithTimeInterval:1.4 repeats:NO block:^(NSTimer* timer) {
+        DictionaryPalette* strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_copyResetTimer = nil;
+        [strongSelf->_copyDefButton setTitle:@"Sao chép nghĩa"];
+    }];
 }
 
 -(void)downloadSelectedPressed:(id)sender {
@@ -1321,28 +1385,34 @@ static NSParagraphStyle* HangingStyle(CGFloat first, CGFloat head, CGFloat befor
 
 -(NSView*)resultCellViewForRow:(NSInteger)row {
     VOKDictionarySearchHit* hit = _hits[(NSUInteger)row];
-    NSView* cell = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, kLeftColWidth, 46)];
+    VOKDictResultCellView* cell = [[VOKDictResultCellView alloc] initWithFrame:NSMakeRect(0, 0, kLeftColWidth, 46)];
+    cell.isExact = hit.isExact;
 
     NSTextField* title = DictLabel(hit.headword, 13.5, hit.isExact ? NSFontWeightSemibold : NSFontWeightMedium, PrimaryTextColor());
     title.lineBreakMode = NSLineBreakByTruncatingTail;
     title.maximumNumberOfLines = 1;
+    cell.titleLabel = title;
 
-    NSView* badge = DictBadge(hit.badgesSummary, hit.isExact ? [NSColor systemBlueColor] : SecondaryTextColor(),
-                              BadgeBackgroundColor(hit.isExact), 42, 92, 0, hit.subtitle.length > 0 ? 22 : 14);
+    VOKDictBadgeView* badge = DictBadge(hit.badgesSummary, hit.isExact ? [NSColor systemBlueColor] : SecondaryTextColor(),
+                                        BadgeBackgroundColor(hit.isExact), 42, 92, 0, hit.subtitle.length > 0 ? 22 : 14);
     CGFloat badgeW = NSWidth(badge.frame);
     badge.frame = NSMakeRect(kLeftColWidth - 14 - badgeW, NSMinY(badge.frame), badgeW, kBadgeHeight);
     title.frame = NSMakeRect(16, hit.subtitle.length > 0 ? 22 : 13, kLeftColWidth - 38 - badgeW, 20);
     [cell addSubview:title];
-    if (hit.badgesSummary.length > 0)
+    if (hit.badgesSummary.length > 0) {
+        cell.badgeView = badge;
         [cell addSubview:badge];
+    }
 
     if (hit.subtitle.length > 0) {
         NSTextField* sub = DictLabel(hit.subtitle, 10.5, NSFontWeightRegular, SecondaryTextColor());
         sub.lineBreakMode = NSLineBreakByTruncatingTail;
         sub.maximumNumberOfLines = 1;
         sub.frame = NSMakeRect(16, 5, kLeftColWidth - 30, 15);
+        cell.subtitleLabel = sub;
         [cell addSubview:sub];
     }
+    [cell setBackgroundStyle:(row == _selectedRow ? NSBackgroundStyleEmphasized : NSBackgroundStyleNormal)];
     return cell;
 }
 
@@ -1456,12 +1526,29 @@ static NSParagraphStyle* HangingStyle(CGFloat first, CGFloat head, CGFloat befor
     NSString* did = sender.identifier;
     for (VOKDictionaryCatalogItem* item in _catalogItems) {
         if (![item.dictId isEqualToString:did]) continue;
-        if (item.downloading)
+        if (item.downloading) {
             [_service cancelDownloadForID:did];
-        else if (item.installed)
-            [_service removeDictionaryID:did];
-        else
+        } else if (item.installed) {
+            NSAlert* alert = [[NSAlert alloc] init];
+            alert.alertStyle = NSAlertStyleWarning;
+            alert.messageText = [NSString stringWithFormat:@"Xóa bộ từ điển “%@”?", item.name];
+            alert.informativeText = item.isCustom
+                ? @"Bộ từ điển tự nhập từ máy sẽ bị xóa khỏi VOpenKey AI. Bạn sẽ cần nhập lại tệp StarDict nếu muốn dùng sau này."
+                : @"Dữ liệu ngoại tuyến của bộ từ điển này sẽ bị xóa khỏi máy. Bạn có thể tải lại bất cứ lúc nào từ danh mục.";
+            NSButton* cancelBtn = [alert addButtonWithTitle:@"Hủy"];
+            cancelBtn.keyEquivalent = @"\033";
+            NSButton* removeBtn = [alert addButtonWithTitle:@"Xóa"];
+            removeBtn.hasDestructiveAction = YES;
+
+            _openingFileDialog = YES;
+            NSModalResponse response = [alert runModal];
+            _openingFileDialog = NO;
+            [_panel makeKeyAndOrderFront:nil];
+            if (response == NSAlertSecondButtonReturn)
+                [_service removeDictionaryID:did];
+        } else {
             [_service downloadDictionariesWithIDs:@[did]];
+        }
         break;
     }
 }

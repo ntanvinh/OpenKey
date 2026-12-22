@@ -60,8 +60,8 @@ redistribute your new version, it MUST be open source.
 											menuData[COMMAND]);
 
 static HMENU popupMenu;
-//static HMENU menuInputType;
-static HMENU otherCode;
+static HMENU menuInputType;
+static HMENU menuCodeTable;
 
 static NOTIFYICONDATA nid;
 
@@ -302,22 +302,19 @@ void SystemTrayHelper::createPopupMenu() {
 	AppendMenu(popupMenu, MF_UNCHECKED, POPUP_FEATURES, menuData[POPUP_FEATURES]);
 	AppendMenu(popupMenu, MF_SEPARATOR, 0, 0);
 
-	//menuInputType = CreatePopupMenu();
-	AppendMenu(popupMenu, MF_CHECKED, POPUP_TELEX, menuData[POPUP_TELEX]);
-	AppendMenu(popupMenu, MF_CHECKED, POPUP_VNI, menuData[POPUP_VNI]);
-	AppendMenu(popupMenu, MF_CHECKED, POPUP_SIMPLE_TELEX, menuData[POPUP_SIMPLE_TELEX]);
+	menuInputType = CreatePopupMenu();
+	AppendMenu(menuInputType, MF_CHECKED, POPUP_TELEX, menuData[POPUP_TELEX]);
+	AppendMenu(menuInputType, MF_CHECKED, POPUP_VNI, menuData[POPUP_VNI]);
+	AppendMenu(menuInputType, MF_CHECKED, POPUP_SIMPLE_TELEX, menuData[POPUP_SIMPLE_TELEX]);
+	AppendMenu(popupMenu, MF_POPUP, (UINT_PTR)menuInputType, _T("Kiểu gõ"));
 
-	//AppendMenu(popupMenu, MF_POPUP, (UINT_PTR)menuInputType, _T("Kiểu gõ"));
-	AppendMenu(popupMenu, MF_SEPARATOR, 0, 0);
-
-	AppendMenu(popupMenu, MF_UNCHECKED, POPUP_UNICODE, menuData[POPUP_UNICODE]);
-	AppendMenu(popupMenu, MF_UNCHECKED, POPUP_TCVN3, menuData[POPUP_TCVN3]);
-	AppendMenu(popupMenu, MF_UNCHECKED, POPUP_VNI_WINDOWS, menuData[POPUP_VNI_WINDOWS]);
-
-	otherCode = CreatePopupMenu();
-	AppendMenu(otherCode, MF_CHECKED, POPUP_UNICODE_COMPOUND, menuData[POPUP_UNICODE_COMPOUND]);
-	AppendMenu(otherCode, MF_CHECKED, POPUP_VN_LOCALE_1258, menuData[POPUP_VN_LOCALE_1258]);
-	AppendMenu(popupMenu, MF_POPUP, (UINT_PTR)otherCode, _T("Bảng mã khác"));
+	menuCodeTable = CreatePopupMenu();
+	AppendMenu(menuCodeTable, MF_UNCHECKED, POPUP_UNICODE, menuData[POPUP_UNICODE]);
+	AppendMenu(menuCodeTable, MF_UNCHECKED, POPUP_TCVN3, menuData[POPUP_TCVN3]);
+	AppendMenu(menuCodeTable, MF_UNCHECKED, POPUP_VNI_WINDOWS, menuData[POPUP_VNI_WINDOWS]);
+	AppendMenu(menuCodeTable, MF_UNCHECKED, POPUP_UNICODE_COMPOUND, menuData[POPUP_UNICODE_COMPOUND]);
+	AppendMenu(menuCodeTable, MF_UNCHECKED, POPUP_VN_LOCALE_1258, menuData[POPUP_VN_LOCALE_1258]);
+	AppendMenu(popupMenu, MF_POPUP, (UINT_PTR)menuCodeTable, _T("Bảng mã"));
 
 	AppendMenu(popupMenu, MF_SEPARATOR, 0, 0);
 
@@ -373,14 +370,14 @@ void SystemTrayHelper::updateData() {
 	MODIFY_MENU(popupMenu, POPUP_SPELLING, vCheckSpelling);
 	MODIFY_MENU(popupMenu, POPUP_SMART_SWITCH, vUseSmartSwitchKey);
 	MODIFY_MENU(popupMenu, POPUP_USE_MACRO, vUseMacro);
-	MODIFY_MENU(popupMenu, POPUP_TELEX, vInputType == 0);
-	MODIFY_MENU(popupMenu, POPUP_VNI, vInputType == 1);
-	MODIFY_MENU(popupMenu, POPUP_SIMPLE_TELEX, vInputType == 2);
-	MODIFY_MENU(popupMenu, POPUP_UNICODE, vCodeTable == 0);
-	MODIFY_MENU(popupMenu, POPUP_TCVN3, vCodeTable == 1);
-	MODIFY_MENU(popupMenu, POPUP_VNI_WINDOWS, vCodeTable == 2);
-	MODIFY_MENU(otherCode, POPUP_UNICODE_COMPOUND, vCodeTable == 3);
-	MODIFY_MENU(otherCode, POPUP_VN_LOCALE_1258, vCodeTable == 4);
+	MODIFY_MENU(menuInputType, POPUP_TELEX, vInputType == 0);
+	MODIFY_MENU(menuInputType, POPUP_VNI, vInputType == 1);
+	MODIFY_MENU(menuInputType, POPUP_SIMPLE_TELEX, vInputType == 2);
+	MODIFY_MENU(menuCodeTable, POPUP_UNICODE, vCodeTable == 0);
+	MODIFY_MENU(menuCodeTable, POPUP_TCVN3, vCodeTable == 1);
+	MODIFY_MENU(menuCodeTable, POPUP_VNI_WINDOWS, vCodeTable == 2);
+	MODIFY_MENU(menuCodeTable, POPUP_UNICODE_COMPOUND, vCodeTable == 3);
+	MODIFY_MENU(menuCodeTable, POPUP_VN_LOCALE_1258, vCodeTable == 4);
 
 	wstring hotkey = L"";
 	bool hasAdd = false;

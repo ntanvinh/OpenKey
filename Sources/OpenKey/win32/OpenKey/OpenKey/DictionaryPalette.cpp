@@ -870,8 +870,21 @@ LRESULT CALLBACK windowProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam)
                 DictionaryService::setDictionaryEnabled(g_catalog[(size_t)sel].dictId, !g_catalog[(size_t)sel].enabled);
         } else if (id == kIdRowRemove) {
             int sel = (int)SendMessageW(g_catalogList, LB_GETCURSEL, 0, 0);
-            if (sel >= 0 && (size_t)sel < g_catalog.size() && g_catalog[(size_t)sel].installed)
-                DictionaryService::removeDictionary(g_catalog[(size_t)sel].dictId);
+            if (sel >= 0 && (size_t)sel < g_catalog.size() && g_catalog[(size_t)sel].installed) {
+                std::string dictId = g_catalog[(size_t)sel].dictId;
+                std::wstring dictName = g_catalog[(size_t)sel].name;
+                bool isCustom = g_catalog[(size_t)sel].isCustom;
+                std::wstring msg = L"Bạn có chắc muốn xóa bộ từ điển \"" + dictName + L"\"?\n\n" +
+                    (isCustom
+                        ? L"Bộ từ điển tự nhập từ máy sẽ bị xóa khỏi VOpenKey AI. Bạn sẽ cần nhập lại tệp StarDict nếu muốn dùng sau này."
+                        : L"Dữ liệu ngoại tuyến của bộ từ điển này sẽ bị xóa khỏi máy. Bạn có thể tải lại bất cứ lúc nào từ danh mục.");
+                g_openingDialog = true;
+                int answer = MessageBoxW(g_window, msg.c_str(), L"Xác nhận xóa bộ từ điển", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+                g_openingDialog = false;
+                SetForegroundWindow(g_window);
+                if (answer == IDYES)
+                    DictionaryService::removeDictionary(dictId);
+            }
         }
         return 0;
     }

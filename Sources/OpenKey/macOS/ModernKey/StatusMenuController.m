@@ -24,6 +24,7 @@
 #import "VOKUI.h"
 
 extern AppDelegate* appDelegate;
+extern int convertToolHotKey;
 
 //"Telex" and the like, in the order of the InputType setting
 static NSArray<NSString*>* InputTypeNames(void) {
@@ -76,6 +77,8 @@ static NSMenuItem* MakeItem(NSString* title, NSString* symbol, id target, SEL ac
     NSMenuItem* _aiItem;
     NSMenuItem* _caseItem;
     NSMenuItem* _dictionaryItem;
+    NSMenuItem* _convertToolItem;
+    NSMenuItem* _quickConvertItem;
     NSMenuItem* _donateItem;
     NSArray<NSMenuItem*>* _inputTypeItems;
     NSArray<NSMenuItem*>* _codeTableItems;
@@ -165,6 +168,10 @@ static NSMenuItem* MakeItem(NSString* title, NSString* symbol, id target, SEL ac
     [_menu addItem:_caseItem];
     _dictionaryItem = MakeItem(@"Tra từ điển…", @"book.closed", self, @selector(openDictionary:));
     [_menu addItem:_dictionaryItem];
+    _convertToolItem = MakeItem(@"Công cụ chuyển mã…", @"arrow.left.arrow.right", self, @selector(openConvertTool:));
+    [_menu addItem:_convertToolItem];
+    _quickConvertItem = MakeItem(@"Chuyển mã nhanh", @"bolt.horizontal", self, @selector(quickConvert:));
+    [_menu addItem:_quickConvertItem];
     [_menu addItem:[NSMenuItem separatorItem]];
 
     NSMenuItem* settings = MakeItem(@"Cài đặt…", @"gearshape", self, @selector(openSettings:));
@@ -250,6 +257,9 @@ static NSMenuItem* MakeItem(NSString* title, NSString* symbol, id target, SEL ac
     BOOL dictShortcut = !VOKShortcutIsEmpty(vDictionaryHotKey);
     _dictionaryItem.keyEquivalent = dictShortcut ? VOKShortcutKeyEquivalent(vDictionaryHotKey) : @"";
     _dictionaryItem.keyEquivalentModifierMask = dictShortcut ? VOKShortcutModifierMask(vDictionaryHotKey) : 0;
+    BOOL convertShortcut = !VOKShortcutIsEmpty(convertToolHotKey);
+    _quickConvertItem.keyEquivalent = convertShortcut ? VOKShortcutKeyEquivalent(convertToolHotKey) : @"";
+    _quickConvertItem.keyEquivalentModifierMask = convertShortcut ? VOKShortcutModifierMask(convertToolHotKey) : 0;
     if (@available(macOS 14.4, *)) {
         //what is selected, written under the name of the submenu
         _inputTypeParent.subtitle = inputType >= 0 && inputType < (NSInteger)InputTypeNames().count ? InputTypeNames()[inputType] : nil;
@@ -355,6 +365,14 @@ static NSMenuItem* MakeItem(NSString* title, NSString* symbol, id target, SEL ac
 
 -(void)openDictionary:(id)sender {
     [DictionaryPalette showPalette];
+}
+
+-(void)openConvertTool:(id)sender {
+    [appDelegate onConvertTool];
+}
+
+-(void)quickConvert:(id)sender {
+    [appDelegate onQuickConvert];
 }
 
 -(void)openSettings:(id)sender {

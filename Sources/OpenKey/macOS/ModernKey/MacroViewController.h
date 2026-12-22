@@ -10,13 +10,15 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface MacroViewController : NSViewController<NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate>
+@interface MacroViewController : NSViewController<NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSSearchFieldDelegate>
 @property (weak) IBOutlet NSTableView *tableView;
 @property (weak) IBOutlet NSTextField *macroName;
 @property (weak) IBOutlet NSTextField *macroContent;
 
 @property (weak) IBOutlet NSButton *buttonAdd;
 @property (weak) IBOutlet NSButton *AutoCapsMacro;
+
++(NSWindowController*)createWindowController;
 
 @end
 

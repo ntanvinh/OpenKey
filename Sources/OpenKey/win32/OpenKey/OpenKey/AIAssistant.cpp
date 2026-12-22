@@ -4,6 +4,7 @@
 //
 #include "stdafx.h"
 #include "AIAssistant.h"
+#include "AIAgentRunner.h"
 #include "AIClient.h"
 #include "AISettings.h"
 #include "AISettingsDialog.h"
@@ -18,6 +19,7 @@
 #include "../../../engine/AIAgent.h"
 #include <shlwapi.h>
 #include <ctime>
+#include <set>
 
 #pragma comment(lib, "shlwapi.lib")
 
@@ -29,6 +31,9 @@ const wchar_t kPictureClassName[] = L"VOpenKeyAIPicture";
 enum {
     kIdProvider = 401,
     kIdModel,
+    kIdAgentModel,
+    kIdEffort,
+    kIdFaster,
     kIdSettings,
     kIdContext,
     kIdInput,
@@ -40,6 +45,8 @@ enum {
     kIdImage,
     kIdSavePicture,
     kIdRevealPicture,
+    kIdContinue,
+    kIdPrevResult,
     kIdPicture,
     kIdLabelInput,
     kIdLabelOutput,
@@ -55,9 +62,10 @@ enum State { Idle, Generating, Done, Failed };
 const UINT_PTR kTimerSeconds = 1;
 
 HWND g_window = NULL;
-HWND g_provider, g_model, g_settings, g_context, g_input, g_ask, g_status, g_output, g_insert, g_copy, g_labelInput, g_labelOutput;
+HWND g_provider, g_model, g_agentModel = NULL, g_effort = NULL, g_faster = NULL, g_settings, g_context, g_input, g_ask, g_status, g_output, g_insert, g_copy, g_labelInput, g_labelOutput;
 //a picture made by Codex: the button, the view that takes the place of the answer box, and what can be done with it
 HWND g_image, g_pictureView, g_savePicture, g_revealPicture;
+HWND g_continue = NULL, g_prevResult = NULL;
 PictureFile::Picture g_picture;
 bool g_imageRequest = false;          //the request that is going on is for a picture
 HFONT g_font = NULL, g_boldFont = NULL;
@@ -69,6 +77,8 @@ bool g_hadSelection = false;
 State g_state = Idle;
 unsigned g_request = 0;
 std::wstring g_result;                //what the service wrote, line breaks as LF
+std::wstring g_previousResult;        //1-step undo before regenerating, cleared when window closes
+bool g_updatingOutput = false;
 std::wstring g_failure;
 time_t g_started = 0;
 bool g_pendingOpen = false;
@@ -93,6 +103,12 @@ int g_requestedSize = -1;             //the size that the picture of this reques
 std::wstring g_fittedPath;            //the file of the picture that was cut to a size (made by PictureFile::fitToSize); deleted with the picture
 bool g_poemRequest = false;           //the request that is going on is for a poem: its rhymes and syllables are the AI's word, not checked here
 bool g_hintShown = false;             //the status line asks for a text: it goes as soon as one is typed
+std::vector<std::string> g_agentModelValues;
+std::vector<std::string> g_effortValues;
+bool g_fillingAgent = false;
+std::wstring g_slowLevelName;
+std::set<std::string> g_modelsRequested;
+unsigned g_modelsRequest = 0;
 
 int px(int at96) {
     return FeatureTheme::scale(at96, g_dpi);
@@ -127,10 +143,18 @@ std::wstring toEdit(const std::wstring& text) {
     return result;
 }
 
+void setOutputText(const std::wstring& text) {
+    g_updatingOutput = true;
+    SetWindowTextW(g_output, text.c_str());
+    g_updatingOutput = false;
+}
+
 void appendOutput(const std::wstring& piece) {
     std::wstring edit = toEdit(piece);
+    g_updatingOutput = true;
     SendMessageW(g_output, EM_SETSEL, (WPARAM)-1, (LPARAM)-1);
     SendMessageW(g_output, EM_REPLACESEL, FALSE, (LPARAM)edit.c_str());
+    g_updatingOutput = false;
 }
 
 const vai::Provider& chosenProvider() {
@@ -155,13 +179,104 @@ void fillProviders() {
     SendMessageW(g_provider, CB_SETCURSEL, select, 0);
 }
 
+std::wstring nameOfEffort(const std::string& effort) {
+    if (effort == "none") return L"Không suy nghĩ";
+    if (effort == "minimal") return L"Tối thiểu";
+    if (effort == "low") return L"Thấp";
+    if (effort == "medium") return L"Trung bình";
+    if (effort == "high") return L"Cao";
+    if (effort == "xhigh") return L"Rất cao";
+    if (effort == "max") return L"Tối đa";
+    if (effort == "ultra") return L"Siêu cao";
+    return utf8ToWideString(effort);
+}
+
+bool isFastEffort(const std::string& effort) {
+    return effort == "none" || effort == "minimal" || effort == "low";
+}
+
+void layout();
+
 void showModel() {
     const vai::Provider& provider = chosenProvider();
+    const vai::agent::Agent* agent = vai::agent::find(provider.id);
+    if (agent != NULL) {
+        ShowWindow(g_model, SW_HIDE);
+        ShowWindow(g_agentModel, SW_SHOW);
+        ShowWindow(g_effort, SW_SHOW);
+
+        std::vector<vai::agent::Model> models = AIAgentRunner::knownModels(*agent);
+        std::string savedModel = AISettings::modelFor(provider);
+        std::string savedEffort = AISettings::effortFor(provider);
+
+        g_fillingAgent = true;
+        SendMessageW(g_agentModel, CB_RESETCONTENT, 0, 0);
+        g_agentModelValues.clear();
+        if (agent->kind != vai::agent::Kind::Claude) {
+            g_agentModelValues.push_back("");
+            SendMessageW(g_agentModel, CB_ADDSTRING, 0, (LPARAM)L"Tự chọn (model nhẹ)");
+        }
+        size_t selectModel = 0;
+        bool foundModel = savedModel.empty();
+        for (size_t i = 0; i < models.size(); i++) {
+            g_agentModelValues.push_back(models[i].id);
+            std::wstring label = utf8ToWideString(models[i].name.empty() ? models[i].id : models[i].name);
+            SendMessageW(g_agentModel, CB_ADDSTRING, 0, (LPARAM)label.c_str());
+            if (!savedModel.empty() && models[i].id == savedModel) {
+                selectModel = g_agentModelValues.size() - 1;
+                foundModel = true;
+            }
+        }
+        if (!foundModel) {
+            g_agentModelValues.push_back(savedModel);
+            SendMessageW(g_agentModel, CB_ADDSTRING, 0, (LPARAM)utf8ToWideString(savedModel).c_str());
+            selectModel = g_agentModelValues.size() - 1;
+        }
+        SendMessageW(g_agentModel, CB_SETCURSEL, (WPARAM)selectModel, 0);
+
+        std::string used = vai::agent::modelToPass(*agent, savedModel, models);
+        const vai::agent::Model* known = used.empty() ? NULL : vai::agent::findModel(models, used);
+        std::vector<std::string> levels = known != NULL && !known->efforts.empty() ? known->efforts : vai::agent::commonEfforts();
+
+        SendMessageW(g_effort, CB_RESETCONTENT, 0, 0);
+        g_effortValues.clear();
+        g_effortValues.push_back("");
+        SendMessageW(g_effort, CB_ADDSTRING, 0, (LPARAM)L"Tự động (nhanh)");
+        for (size_t i = 0; i < levels.size(); i++) {
+            g_effortValues.push_back(levels[i]);
+            SendMessageW(g_effort, CB_ADDSTRING, 0, (LPARAM)nameOfEffort(levels[i]).c_str());
+        }
+        g_effortValues.push_back(vai::agent::kEffortProgramDefault);
+        SendMessageW(g_effort, CB_ADDSTRING, 0, (LPARAM)L"Mặc định CLI");
+
+        size_t selectEffort = 0;
+        for (size_t i = 0; i < g_effortValues.size(); i++) {
+            if (g_effortValues[i] == savedEffort) {
+                selectEffort = i;
+                break;
+            }
+        }
+        SendMessageW(g_effort, CB_SETCURSEL, (WPARAM)selectEffort, 0);
+        g_fillingAgent = false;
+
+        if (models.empty() && agent->kind != vai::agent::Kind::Claude && g_modelsRequested.find(provider.id) == g_modelsRequested.end()) {
+            vai::Config config;
+            std::wstring reason;
+            if (AISettings::configurationFor(provider, false, config, reason)) {
+                g_modelsRequested.insert(provider.id);
+                g_modelsRequest = AIAgentRunner::listModels(config, g_window, reason);
+            }
+        }
+        layout();
+        return;
+    }
+
+    ShowWindow(g_agentModel, SW_HIDE);
+    ShowWindow(g_effort, SW_HIDE);
+    ShowWindow(g_model, SW_SHOW);
     std::wstring model = utf8ToWideString(AISettings::modelFor(provider));
-    if (model.empty() && provider.protocol == vai::Protocol::Agent) //a program of the computer picks a light model by itself
-        SetWindowTextW(g_model, L"Model: tự chọn (nhẹ)");
-    else
-        SetWindowTextW(g_model, model.empty() ? L"" : (L"Model: " + model).c_str());
+    SetWindowTextW(g_model, model.empty() ? L"" : (L"Model: " + model).c_str());
+    layout();
 }
 
 void setStatus(const std::wstring& text) {
@@ -200,11 +315,19 @@ bool hasPicture() {
 
 void updateButtons() {
     bool generating = g_state == Generating;
-    SetWindowTextW(g_ask, generating ? L"Dừng (Esc)" : L"Tạo (Ctrl+Enter)");
+    SetWindowTextW(g_ask, generating ? L"Dừng (Esc)" : (!g_result.empty() && !hasPicture() ? L"Tạo lại (Ctrl+Enter)" : L"Tạo (Ctrl+Enter)"));
     bool haveResult = !g_result.empty() || hasPicture();
+    bool canEditOutput = (g_state == Done) && !g_result.empty() && !hasPicture();
+    SendMessageW(g_output, EM_SETREADONLY, canEditOutput ? FALSE : TRUE, 0);
+    if (g_continue)
+        ShowWindow(g_continue, (!generating && !hasPicture() && !g_result.empty()) ? SW_SHOW : SW_HIDE);
+    if (g_prevResult)
+        ShowWindow(g_prevResult, (!generating && !hasPicture() && !g_previousResult.empty()) ? SW_SHOW : SW_HIDE);
     EnableWindow(g_insert, haveResult && !generating);
     EnableWindow(g_copy, haveResult && !generating);
     EnableWindow(g_provider, !generating);
+    if (g_agentModel) EnableWindow(g_agentModel, !generating);
+    if (g_effort) EnableWindow(g_effort, !generating);
     //only Codex makes pictures, and the menu of the sizes goes with the button
     bool canImage = !generating && AISettings::canMakeImages(chosenProvider());
     EnableWindow(g_image, canImage);
@@ -223,13 +346,22 @@ void tickSeconds() {
     if (g_state != Generating)
         return;
     int seconds = (int)(time(NULL) - g_started);
-    if (g_imageRequest)
+    if (g_imageRequest) {
         setStatus(seconds < 2 ? L"Đang tạo ảnh..." : L"Đang tạo ảnh... " + std::to_wstring(seconds) + L" giây (thường 20 đến 40 giây)");
-    else
-        setStatus(seconds < 2 ? L"Đang tạo..." : L"Đang tạo... " + std::to_wstring(seconds) + L" giây");
+        return;
+    }
+    bool slow = !g_slowLevelName.empty() && seconds >= 8;
+    std::wstring text = seconds < 2 ? L"Đang tạo..." : L"Đang tạo... " + std::to_wstring(seconds) + L" giây";
+    if (slow) {
+        text += L" · Mức \"" + g_slowLevelName + L"\" suy nghĩ kỹ nên chậm hơn mức Thấp.";
+        if (g_faster && !IsWindowVisible(g_faster)) {
+            ShowWindow(g_faster, SW_SHOW);
+            layout();
+        }
+    }
+    setStatus(text);
 }
 
-void layout();
 void selectGroup(int index);
 
 //the answer box shows again where the picture was
@@ -248,11 +380,14 @@ void forgetPicture() {
 
 void clearTexts() {
     g_result.clear();
+    g_previousResult.clear();
     g_failure.clear();
     forgetPicture();
     if (g_window) {
         SetWindowTextW(g_input, L"");
-        SetWindowTextW(g_output, L"");
+        setOutputText(L"");
+        SendMessageW(g_input, EM_EMPTYUNDOBUFFER, 0, 0);
+        SendMessageW(g_output, EM_EMPTYUNDOBUFFER, 0, 0);
     }
 }
 
@@ -260,6 +395,11 @@ void stopRequest() {
     if (g_request) {
         AIClient::cancel(g_request);
         g_request = 0;
+    }
+    g_slowLevelName.clear();
+    if (g_faster && IsWindowVisible(g_faster)) {
+        ShowWindow(g_faster, SW_HIDE);
+        layout();
     }
     KillTimer(g_window, kTimerSeconds);
 }
@@ -282,8 +422,11 @@ void ask() {
         showFailure(reason);
         return;
     }
+    if (!hasPicture() && !g_result.empty())
+        g_previousResult = g_result;
     g_result.clear();
-    SetWindowTextW(g_output, L"");
+    setOutputText(L"");
+    SendMessageW(g_output, EM_EMPTYUNDOBUFFER, 0, 0);
     forgetPicture();
     g_started = time(NULL);
     //a conversion that was chosen goes in front of the text; it is not written in the box, the button that is down says which one it is
@@ -301,9 +444,38 @@ void ask() {
     }
     g_request = id;
     g_state = Generating;
+    g_slowLevelName.clear();
+    const vai::agent::Agent* agent = vai::agent::find(provider.id);
+    if (agent != NULL) {
+        std::vector<vai::agent::Model> models = AIAgentRunner::knownModels(*agent);
+        std::string savedModel = AISettings::modelFor(provider);
+        std::string savedEffort = AISettings::effortFor(provider);
+        std::string modelArg, effortArg;
+        vai::agent::resolve(*agent, savedModel, savedEffort, models, modelArg, effortArg);
+        std::string effective = effortArg;
+        if (savedEffort == vai::agent::kEffortProgramDefault) {
+            const vai::agent::Model* known = modelArg.empty() ? NULL : vai::agent::findModel(models, modelArg);
+            effective = (known != NULL && !known->defaultEffort.empty()) ? known->defaultEffort : "medium";
+        }
+        if (!effective.empty() && !isFastEffort(effective))
+            g_slowLevelName = nameOfEffort(effective);
+    }
+    if (g_faster && IsWindowVisible(g_faster)) {
+        ShowWindow(g_faster, SW_HIDE);
+        layout();
+    }
     setStatus(L"Đang tạo...");
     updateButtons();
     SetTimer(g_window, kTimerSeconds, 1000, NULL);
+}
+
+void askAgainFaster() {
+    const vai::Provider& provider = chosenProvider();
+    AISettings::setEffort(provider, "");
+    stopRequest();
+    g_state = g_result.empty() ? Idle : Done;
+    showModel();
+    ask();
 }
 
 //Asks Codex for a picture of what the box describes. Its imagegen skill has to be named in the request, or the picture is a poor one: the sentence
@@ -333,8 +505,10 @@ void askForImage() {
         showFailure(reason);
         return;
     }
+    g_previousResult.clear();
     g_result.clear();
-    SetWindowTextW(g_output, L"");
+    setOutputText(L"");
+    SendMessageW(g_output, EM_EMPTYUNDOBUFFER, 0, 0);
     forgetPicture();
     g_started = time(NULL);
     std::string request = vai::agent::imagePromptForRequest(vpreset::buildImageRequest(g_presets, size, wideStringToUtf8(fromEdit(textOf(g_input)))),
@@ -404,6 +578,33 @@ void savePicture() {
         return;
     }
     setStatus(L"Đã lưu vào Downloads: " + std::wstring(PathFindFileNameW(saved.c_str())));
+}
+
+void continueEditingResult() {
+    if (g_state == Generating || hasPicture() || g_result.empty())
+        return;
+    std::wstring text = toEdit(g_result);
+    SetWindowTextW(g_input, text.c_str());
+    g_activePreset = -1;
+    updatePresetButtons();
+    updateButtons();
+    SetFocus(g_input);
+    SendMessageW(g_input, EM_SETSEL, (WPARAM)text.size(), (LPARAM)text.size());
+    setStatus(L"Đã đưa kết quả lên ô yêu cầu. Chọn kiểu chuyển đổi hoặc gõ yêu cầu tiếp theo.");
+}
+
+void restorePreviousResult() {
+    if (g_state == Generating || g_previousResult.empty())
+        return;
+    std::wstring restored = g_previousResult;
+    g_previousResult = g_result;
+    forgetPicture();
+    g_result = restored;
+    setOutputText(toEdit(restored));
+    SendMessageW(g_output, EM_EMPTYUNDOBUFFER, 0, 0);
+    g_state = Done;
+    setStatus(L"Đã khôi phục bản trước.");
+    updateButtons();
 }
 
 void stop() {
@@ -551,10 +752,22 @@ void layout() {
     int y = pad;
     int rowHeight = px(28);
 
-    int comboWidth = px(240), settingsWidth = px(120);
-    MoveWindow(g_provider, pad, y, comboWidth, px(300), TRUE);
-    MoveWindow(g_settings, width - pad - settingsWidth, y, settingsWidth, rowHeight, TRUE);
-    MoveWindow(g_model, pad + comboWidth + gap, y + px(5), width - pad * 2 - comboWidth - settingsWidth - gap * 2, px(20), TRUE);
+    int settingsWidth = px(104);
+    bool isAgent = vai::agent::find(chosenProvider().id) != NULL;
+    if (isAgent && g_agentModel && g_effort) {
+        int providerWidth = px(140);
+        int effortWidth = px(130);
+        int modelWidth = (std::max)(px(120), width - pad * 2 - providerWidth - effortWidth - settingsWidth - gap * 3);
+        MoveWindow(g_provider, pad, y, providerWidth, px(300), TRUE);
+        MoveWindow(g_agentModel, pad + providerWidth + gap, y, modelWidth, px(300), TRUE);
+        MoveWindow(g_effort, pad + providerWidth + gap + modelWidth + gap, y, effortWidth, px(300), TRUE);
+        MoveWindow(g_settings, width - pad - settingsWidth, y, settingsWidth, rowHeight, TRUE);
+    } else {
+        int comboWidth = px(220);
+        MoveWindow(g_provider, pad, y, comboWidth, px(300), TRUE);
+        MoveWindow(g_settings, width - pad - settingsWidth, y, settingsWidth, rowHeight, TRUE);
+        MoveWindow(g_model, pad + comboWidth + gap, y + px(5), width - pad * 2 - comboWidth - settingsWidth - gap * 2, px(20), TRUE);
+    }
     y += rowHeight + gap;
 
     MoveWindow(g_context, pad, y, width - pad * 2, px(38), TRUE);
@@ -580,14 +793,23 @@ void layout() {
 
     MoveWindow(g_ask, pad, y, askWidth, rowHeight + px(4), TRUE);
     int statusLeft = pad + askWidth + gap;
-    MoveWindow(g_status, statusLeft, y + px(4), width - pad - statusLeft, px(36), TRUE);
+    if (g_faster && IsWindowVisible(g_faster)) {
+        int fasterWidth = px(148);
+        MoveWindow(g_status, statusLeft, y + px(4), (std::max)(px(80), width - pad - statusLeft - fasterWidth - gap), px(36), TRUE);
+        MoveWindow(g_faster, width - pad - fasterWidth, y, fasterWidth, rowHeight + px(4), TRUE);
+    } else {
+        MoveWindow(g_status, statusLeft, y + px(4), width - pad - statusLeft, px(36), TRUE);
+    }
     y += rowHeight + px(4) + gap;
 
-    //the label of the answer, and on its line what can be done with a picture
+    //the label of the answer, and on its line what can be done with a picture or text
     int saveWidth = px(150), revealWidth = px(120);
+    int prevWidth = px(96), continueWidth = px(108);
     MoveWindow(g_labelOutput, pad, y, width - pad * 2 - saveWidth - revealWidth - gap * 2, px(24), TRUE);
     MoveWindow(g_savePicture, width - pad - saveWidth - revealWidth - gap, y - px(2), saveWidth, px(26), TRUE);
     MoveWindow(g_revealPicture, width - pad - revealWidth, y - px(2), revealWidth, px(26), TRUE);
+    MoveWindow(g_prevResult, width - pad - prevWidth - continueWidth - gap, y - px(2), prevWidth, px(26), TRUE);
+    MoveWindow(g_continue, width - pad - continueWidth, y - px(2), continueWidth, px(26), TRUE);
     y += px(26);
     int bottom = height - pad - rowHeight - gap;
     MoveWindow(g_output, pad, y, width - pad * 2, (std::max)(px(60), bottom - y), TRUE);
@@ -737,6 +959,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             savePicture();
         } else if (id == kIdRevealPicture) {
             PictureFile::showInExplorer(g_picture.path);
+        } else if (id == kIdContinue) {
+            continueEditingResult();
+        } else if (id == kIdPrevResult) {
+            restorePreviousResult();
+        } else if (id == kIdFaster) {
+            askAgainFaster();
         } else if (id == kIdInsert) {
             insertResult();
         } else if (id == kIdCopy) {
@@ -753,6 +981,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             updatePresetButtons();
             if (g_hintShown && g_state == Idle)
                 setStatus(L"");
+        } else if (id == kIdOutput && HIWORD(wParam) == EN_CHANGE && !g_updatingOutput) {
+            if (g_state == Done && !hasPicture()) {
+                g_result = fromEdit(textOf(g_output));
+                updateButtons();
+            }
         } else if (id == kIdSettings) {
             AISettingsDialog::show();
         } else if (id == kIdProvider && HIWORD(wParam) == CBN_SELCHANGE) {
@@ -760,6 +993,16 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             showModel();
             setStatus(L"");
             updateButtons(); //only Codex makes pictures
+        } else if (id == kIdAgentModel && HIWORD(wParam) == CBN_SELCHANGE && !g_fillingAgent) {
+            int row = (int)SendMessageW(g_agentModel, CB_GETCURSEL, 0, 0);
+            if (row >= 0 && (size_t)row < g_agentModelValues.size()) {
+                AISettings::setModel(chosenProvider(), g_agentModelValues[(size_t)row]);
+                showModel();
+            }
+        } else if (id == kIdEffort && HIWORD(wParam) == CBN_SELCHANGE && !g_fillingAgent) {
+            int row = (int)SendMessageW(g_effort, CB_GETCURSEL, 0, 0);
+            if (row >= 0 && (size_t)row < g_effortValues.size())
+                AISettings::setEffort(chosenProvider(), g_effortValues[(size_t)row]);
         } else if (id == IDCANCEL) { //Esc: stops what is going on, otherwise closes
             if (g_state == Generating) stop(); else AIAssistant::hide();
         }
@@ -797,11 +1040,28 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     }
+    case AIClient::kMessageModels: {
+        AIClient::Models* loaded = (AIClient::Models*)lParam;
+        if (loaded) {
+            if ((unsigned)wParam == g_modelsRequest) {
+                g_modelsRequest = 0;
+                if (loaded->error.ok() && !loaded->names.empty())
+                    showModel();
+            }
+            delete loaded;
+        }
+        return 0;
+    }
     case AIClient::kMessageDone: {
         AIClient::Done* done = (AIClient::Done*)lParam;
         if (done) {
             if ((unsigned)wParam == g_request && g_state == Generating) {
                 g_request = 0;
+                g_slowLevelName.clear();
+                if (g_faster && IsWindowVisible(g_faster)) {
+                    ShowWindow(g_faster, SW_HIDE);
+                    layout();
+                }
                 KillTimer(window, kTimerSeconds);
                 if (done->error.ok()) {
                     g_state = Done;
@@ -969,6 +1229,10 @@ bool create() {
     FeatureWindows::registerDialog(g_window);
     g_provider = child(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdProvider);
     g_model = child(L"STATIC", L"", SS_ENDELLIPSIS, kIdModel);
+    g_agentModel = child(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdAgentModel);
+    g_effort = child(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdEffort);
+    ShowWindow(g_agentModel, SW_HIDE);
+    ShowWindow(g_effort, SW_HIDE);
     g_settings = child(L"BUTTON", L"Cài đặt AI...", WS_TABSTOP | BS_PUSHBUTTON, kIdSettings);
     g_context = child(L"STATIC", L"", 0, kIdContext);
     g_labelInput = child(L"STATIC", L"Yêu cầu của bạn", 0, kIdLabelInput);
@@ -983,6 +1247,8 @@ bool create() {
     g_image = child(L"BUTTON", L"Tạo ảnh (Ctrl+Alt+Enter)", WS_TABSTOP | BS_PUSHBUTTON, kIdImage);
     g_ask = child(L"BUTTON", L"Tạo (Ctrl+Enter)", WS_TABSTOP | BS_DEFPUSHBUTTON, kIdAsk);
     g_status = child(L"STATIC", L"", 0, kIdStatus);
+    g_faster = child(L"BUTTON", L"Hỏi lại ở mức Thấp", WS_TABSTOP | BS_PUSHBUTTON, kIdFaster);
+    ShowWindow(g_faster, SW_HIDE);
     g_labelOutput = child(L"STATIC", L"Kết quả", 0, kIdLabelOutput);
     SendMessageW(g_labelOutput, WM_SETFONT, (WPARAM)g_boldFont, TRUE);
     g_output = child(L"EDIT", L"", WS_TABSTOP | WS_VSCROLL | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL, kIdOutput, WS_EX_CLIENTEDGE);
@@ -992,9 +1258,13 @@ bool create() {
                                     (HMENU)(INT_PTR)kIdPicture, GetModuleHandleW(NULL), NULL);
     g_savePicture = child(L"BUTTON", L"Lưu vào Downloads", WS_TABSTOP | BS_PUSHBUTTON, kIdSavePicture);
     g_revealPicture = child(L"BUTTON", L"Hiện file ảnh", WS_TABSTOP | BS_PUSHBUTTON, kIdRevealPicture);
+    g_prevResult = child(L"BUTTON", L"Bản trước", WS_TABSTOP | BS_PUSHBUTTON, kIdPrevResult);
+    g_continue = child(L"BUTTON", L"Chỉnh tiếp", WS_TABSTOP | BS_PUSHBUTTON, kIdContinue);
     ShowWindow(g_pictureView, SW_HIDE);
     ShowWindow(g_savePicture, SW_HIDE);
     ShowWindow(g_revealPicture, SW_HIDE);
+    ShowWindow(g_prevResult, SW_HIDE);
+    ShowWindow(g_continue, SW_HIDE);
     g_insert = child(L"BUTTON", L"Chèn vào ứng dụng (Ctrl+Shift+Enter)", WS_TABSTOP | BS_PUSHBUTTON, kIdInsert);
     g_copy = child(L"BUTTON", L"Sao chép và đóng (Ctrl+Shift+C)", WS_TABSTOP | BS_PUSHBUTTON, kIdCopy);
     layout();
@@ -1018,12 +1288,15 @@ void openAfterRelease() {
     g_state = Idle;
     g_activePreset = -1;
     g_result.clear();
+    g_previousResult.clear();
     g_failure.clear();
     forgetPicture();
     fillProviders();
     showModel();
-    SetWindowTextW(g_output, L"");
+    setOutputText(L"");
     SetWindowTextW(g_input, toEdit(selection).c_str());
+    SendMessageW(g_input, EM_EMPTYUNDOBUFFER, 0, 0);
+    SendMessageW(g_output, EM_EMPTYUNDOBUFFER, 0, 0);
     setStatus(L"");
     if (g_hadSelection) {
         SetWindowTextW(g_context, (L"Đang chọn " + std::to_wstring(selection.size()) +

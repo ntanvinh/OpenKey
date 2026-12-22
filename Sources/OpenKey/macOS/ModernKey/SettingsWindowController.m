@@ -631,10 +631,16 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
         [[NSUserDefaults standardUserDefaults] setInteger:convertToolHotKey forKey:@"convertToolHotKey"];
         [appDelegate setQuickConvertString];
     };
+    NSButton* openTool = [NSButton buttonWithTitle:@"Công cụ chuyển mã…" target:self action:@selector(openConvertTool:)];
     return [self sectionWithTitle:@"Chuyển mã"
-                             rows:@[[self rowWithTitle:@"Phím chuyển mã nhanh"
-                                                detail:@"Chọn nội dung rồi bấm phím tắt để chuyển mã trong clipboard."
-                                               control:recorder indent:0]]];
+                             rows:@[
+                                 [self rowWithTitle:@"Phím chuyển mã nhanh"
+                                             detail:@"Chọn nội dung rồi bấm phím tắt để chuyển mã trong clipboard."
+                                            control:recorder indent:0],
+                                 [self buttonRowWithTitle:@"Công cụ chuyển mã"
+                                                   detail:@"Đổi bảng mã nguồn/đích (Unicode, TCVN3, VNI) và tuỳ chọn bỏ dấu."
+                                                   button:openTool]
+                             ]];
 }
 
 -(NSView*)sectionSuggestion {
@@ -1145,21 +1151,9 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
     const CGFloat width = 300;
 
     //the services with an address first, then the programs that are signed in by themselves
+    //(the items are put in by aiFillProviderMenu: the programs are only listed when they are installed)
     _aiProvider = [[NSPopUpButton alloc] init];
     _aiProvider.autoenablesItems = NO;
-    BOOL programsStarted = NO;
-    for (AIProvider* provider in [AIProvider allProviders]) {
-        if (provider.isAgentCLI && !programsStarted) {
-            programsStarted = YES;
-            [_aiProvider.menu addItem:[NSMenuItem separatorItem]];
-            NSMenuItem* heading = [[NSMenuItem alloc] initWithTitle:@"Chương trình đã đăng nhập sẵn trên máy" action:nil keyEquivalent:@""];
-            heading.enabled = NO;
-            [_aiProvider.menu addItem:heading];
-        }
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:provider.name action:nil keyEquivalent:@""];
-        item.representedObject = provider.identifier;
-        [_aiProvider.menu addItem:item];
-    }
     _aiProvider.target = self;
     _aiProvider.action = @selector(aiProviderChanged:);
     _aiProvider.translatesAutoresizingMaskIntoConstraints = NO;
@@ -1277,6 +1271,7 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
         return;
     AIProvider* provider = [self aiProviderInUse];
     AIAgentCLI* cli = [AIAgentCLI forProvider:provider];
+    [self aiFillProviderMenu:provider];
     [_aiProvider selectItemAtIndex:[_aiProvider indexOfItemWithRepresentedObject:provider.identifier]];
     _aiProvider.toolTip = VOKTooltip(provider.note);     //what is special about this service: a tooltip, not a paragraph
     _aiKeyPage.hidden = provider.keyPageURL.length == 0;
@@ -1313,6 +1308,34 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
         [self aiRefreshModelsOfService];
     [self reloadAILocalStatus];
     [self refitPageOf:_aiProvider];                         //the note and the link to the keys appear and hide with the service
+}
+
+//The services, then the programs (Codex, Claude Code, Antigravity) that are installed on this Mac. A program that is not there is not
+//offered: with none installed, the list only has the services and the AI that runs on this Mac. The one in use stays listed even when
+//its program went away, so that the window can say so (and offer "Chọn…") instead of changing the choice behind the user's back.
+//Asked again each time the window comes back (reloadAI), since a program may have been installed or removed meanwhile.
+-(void)aiFillProviderMenu:(AIProvider*)inUse {
+    NSMutableArray<AIProvider*>* services = [NSMutableArray array];
+    NSMutableArray<AIProvider*>* programs = [NSMutableArray array];
+    for (AIProvider* provider in [AIProvider allProviders]) {
+        if (!provider.isAgentCLI)
+            [services addObject:provider];
+        else if (provider == inUse || [AISettings executablePathForProvider:provider] != nil)
+            [programs addObject:provider];
+    }
+    NSMenu* menu = _aiProvider.menu;
+    [menu removeAllItems];
+    for (AIProvider* provider in [services arrayByAddingObjectsFromArray:programs]) {
+        if (provider == programs.firstObject) {
+            [menu addItem:[NSMenuItem separatorItem]];
+            NSMenuItem* heading = [[NSMenuItem alloc] initWithTitle:@"Chương trình AI đã cài trên máy" action:nil keyEquivalent:@""];
+            heading.enabled = NO;
+            [menu addItem:heading];
+        }
+        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:provider.name action:nil keyEquivalent:@""];
+        item.representedObject = provider.identifier;
+        [menu addItem:item];
+    }
 }
 
 //hides or shows a row of the card together with the line above it
@@ -1927,6 +1950,10 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
 
 -(void)openMacroTable:(id)sender {
     [appDelegate onMacroSelected];
+}
+
+-(void)openConvertTool:(id)sender {
+    [appDelegate onConvertTool];
 }
 
 -(void)openAccessibility:(id)sender {

@@ -12,6 +12,7 @@
 #include <libproc.h>
 #include <sys/proc_info.h>
 #import "AppDelegate.h"
+#import "MacroViewController.h"
 #import "SettingsWindowController.h"
 #import "OpenKeyManager.h"
 #import "AppUpdater.h"
@@ -228,6 +229,10 @@ extern bool convertToolDontAlertWhenCompleted;
 
 -(void)setQuickConvertString {
     [_statusMenu refresh]; //the shortcut is shown on the menu item
+    [_settingsWC reload];
+    if ([_convertWC.contentViewController respondsToSelector:@selector(reloadShortcut)]) {
+        [(id)_convertWC.contentViewController performSelector:@selector(reloadShortcut)];
+    }
 }
 
 -(void)loadDefaultConfig {
@@ -359,11 +364,8 @@ extern bool convertToolDontAlertWhenCompleted;
     if (_convertWC == nil) {
         _convertWC = [[NSStoryboard storyboardWithName:@"Main" bundle:nil] instantiateControllerWithIdentifier:@"ConvertWindow"];
     }
-    //[OpenKeyManager showDockIcon:YES];
-    if ([_convertWC.window isVisible])
-        return;
+    [NSApp activateIgnoringOtherApps:YES];
     [_convertWC.window makeKeyAndOrderFront:nil];
-    [_convertWC.window setLevel:NSFloatingWindowLevel];
 }
 
 -(void)onQuickConvert {
@@ -389,14 +391,10 @@ extern bool convertToolDontAlertWhenCompleted;
 
 -(void) onMacroSelected {
     if (_macroWC == nil) {
-        _macroWC = [[NSStoryboard storyboardWithName:@"Main" bundle:nil] instantiateControllerWithIdentifier:@"MacroWindow"];
+        _macroWC = [MacroViewController createWindowController];
     }
-    //[OpenKeyManager showDockIcon:YES];
-    if ([_macroWC.window isVisible])
-        return;
-    
+    [NSApp activateIgnoringOtherApps:YES];
     [_macroWC.window makeKeyAndOrderFront:nil];
-    [_macroWC.window setLevel:NSFloatingWindowLevel];
 }
 
 -(void)onAISettingsSelected {

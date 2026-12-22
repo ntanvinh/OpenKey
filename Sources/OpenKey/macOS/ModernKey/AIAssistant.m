@@ -119,6 +119,8 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     NSButton* _imageButton;
     NSButton* _revealButton;
     NSButton* _saveImageButton;
+    NSButton* _continueButton;
+    NSButton* _previousResultButton;
     NSImageView* _imageView;
     NSURL* _resultImageURL;                 //the picture that was made (a file in the folder of Codex), and its data as a PNG for the clipboard
     NSData* _resultImagePNG;
@@ -143,6 +145,7 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     NSMutableSet<NSString*>* _modelsRequested;   //the programs whose list of models was asked this time the application runs (once is enough)
     AIAssistantState _state;
     NSMutableString* _result;
+    NSString* _previousResult;
     AIProvider* _provider;
 }
 
@@ -408,6 +411,14 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
         [_glow.bottomAnchor constraintEqualToAnchor:_outputScroll.bottomAnchor],
     ]];
     _output = outputView;
+    _output.delegate = self;
+    _output.allowsUndo = YES;
+    _output.richText = NO;
+    _output.automaticQuoteSubstitutionEnabled = NO;
+    _output.automaticDashSubstitutionEnabled = NO;
+    _output.automaticTextReplacementEnabled = NO;
+    _output.automaticSpellingCorrectionEnabled = NO;
+    _output.automaticLinkDetectionEnabled = NO;
     _output.editable = NO;
     _output.selectable = YES;
     [_output setAccessibilityLabel:@"Kết quả"];
@@ -420,6 +431,16 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     _speedButton.controlSize = NSControlSizeSmall;
     _speedButton.toolTip = @"Dừng câu hỏi này và hỏi lại ở mức suy nghĩ thấp nhất của model, thường nhanh hơn nhiều.";
     _speedButton.hidden = YES;
+    _previousResultButton = [self buttonWithTitle:@"Bản trước" action:@selector(restorePreviousResult:)];
+    _previousResultButton.controlSize = NSControlSizeSmall;
+    VOKSetButtonSymbol(_previousResultButton, @"arrow.uturn.backward", 11);
+    _previousResultButton.toolTip = @"Quay lại kết quả trước khi tạo lại.";
+    _previousResultButton.hidden = YES;
+    _continueButton = [self buttonWithTitle:@"Chỉnh tiếp" action:@selector(continueEditingResult:)];
+    _continueButton.controlSize = NSControlSizeSmall;
+    VOKSetButtonSymbol(_continueButton, @"arrow.up.circle", 11);
+    _continueButton.toolTip = @"Đưa kết quả lên ô yêu cầu để áp dụng bước chuyển đổi tiếp theo hoặc tinh chỉnh thêm.";
+    _continueButton.hidden = YES;
     NSView* spacer3 = [[NSView alloc] init];
     [spacer3 setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
     _revealButton = [self buttonWithTitle:@"Hiện ảnh" action:@selector(revealImage:)];
@@ -431,7 +452,7 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     VOKSetButtonSymbol(_saveImageButton, @"square.and.arrow.down", 11);
     _saveImageButton.toolTip = @"Lưu ảnh vào thư mục Downloads";
     _saveImageButton.hidden = YES;
-    NSStackView* statusRow = [NSStackView stackViewWithViews:@[_statusLabel, spacer3, _speedButton, _saveImageButton, _revealButton, _settingsButton]];
+    NSStackView* statusRow = [NSStackView stackViewWithViews:@[_statusLabel, spacer3, _previousResultButton, _continueButton, _speedButton, _saveImageButton, _revealButton, _settingsButton]];
     statusRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     statusRow.alignment = NSLayoutAttributeCenterY;
     statusRow.spacing = 8;
@@ -692,6 +713,7 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 
 -(void)forgetText {
     [self forgetImage];
+    _previousResult = nil;
     _input.string = @"";
     _output.string = @"";
     [_input.undoManager removeAllActions];
@@ -1027,8 +1049,11 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
         return;
     }
     [self cancelRequest];
+    if (_resultImagePNG == nil && _result.length > 0)
+        _previousResult = [_result copy];
     [_result setString:@""];
     _output.string = @"";
+    [_output.undoManager removeAllActions];
     [self forgetImage];
     _imageRequest = NO;
     _state = AIAssistantStateGenerating;
@@ -1109,8 +1134,10 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
         return;
     }
     [self cancelRequest];
+    _previousResult = nil;
     [_result setString:@""];
     _output.string = @"";
+    [_output.undoManager removeAllActions];
     [self forgetImage];
     _imageRequest = YES;
     _requestedImageSize = _imageSize;                       //what is chosen now: the menu may be changed while the picture is made
@@ -1464,6 +1491,36 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 -(void)copyPressed:(id)sender { [self copyResult]; }
 -(void)insertPressed:(id)sender { [self insertResult]; }
 
+-(void)continueEditingResult:(id)sender {
+    if (_state == AIAssistantStateGenerating || _resultImagePNG != nil)
+        return;
+    NSString* text = [self answerToUse];
+    if (text.length == 0)
+        return;
+    _input.string = text;
+    _input.selectedRange = NSMakeRange(text.length, 0);
+    _activePreset = nil;
+    [self updatePresetButtons];
+    [self updateInterface];
+    [_panel makeFirstResponder:_input];
+    [self showMessage:@"Đã đưa kết quả lên ô yêu cầu. Chọn kiểu chuyển đổi hoặc gõ yêu cầu tiếp theo." error:NO];
+}
+
+-(void)restorePreviousResult:(id)sender {
+    if (_state == AIAssistantStateGenerating || _previousResult.length == 0)
+        return;
+    NSString* restored = _previousResult;
+    NSString* current = [_result copy];
+    _previousResult = current.length > 0 ? current : nil;
+    [self forgetImage];
+    [_result setString:restored];
+    _output.string = restored;
+    [_output.undoManager removeAllActions];
+    _state = AIAssistantStateDone;
+    [self showMessage:@"Đã khôi phục bản trước." error:NO];
+    [self updateInterface];
+}
+
 -(void)setKeyEquivalent:(NSString*)key mask:(NSEventModifierFlags)mask forButton:(NSButton*)button {
     button.keyEquivalent = key;
     button.keyEquivalentModifierMask = mask;
@@ -1475,6 +1532,11 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 }
 
 -(void)textDidChange:(NSNotification*)notification {
+    if (notification.object == _output) {
+        [_result setString:_output.string ?: @""];
+        [self updateInterface];
+        return;
+    }
     [self updatePlaceholders];
     //the text is no longer the one the conversion was chosen for: what is typed now is a request of its own
     _activePreset = nil;
@@ -1488,6 +1550,10 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     BOOL generating = _state == AIAssistantStateGenerating;
     BOOL hasText = _result.length > 0;
     BOOL hasResult = hasText || _resultImagePNG != nil;
+    BOOL canEditOutput = (_state == AIAssistantStateDone) && hasText && (_resultImagePNG == nil);
+    _output.editable = canEditOutput;
+    _continueButton.hidden = generating || (_resultImagePNG != nil) || [self answerToUse].length == 0;
+    _previousResultButton.hidden = generating || (_resultImagePNG != nil) || _previousResult.length == 0;
     _canMakeImages = _provider != nil && [AISettings canMakeImagesWithProvider:_provider];
     _actionButton.title = generating ? @"Dừng" : (hasText ? @"Tạo lại" : @"Tạo");
     //pictures are for Codex only: for the other AIs the button is there, off, and says why

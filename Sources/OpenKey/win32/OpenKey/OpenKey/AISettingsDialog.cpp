@@ -91,10 +91,13 @@ void setStatus(const std::wstring& text) {
         SetWindowTextW(g_status, text.c_str());
 }
 
+//the providers in the order of the rows of the box: the programs that are not installed are left out (fillProviders)
+std::vector<size_t> g_providerRows;
+
 const vai::Provider& chosenProvider() {
     int row = (int)SendMessageW(g_provider, CB_GETCURSEL, 0, 0);
     const std::vector<vai::Provider>& all = vai::providers();
-    return row >= 0 && (size_t)row < all.size() ? all[(size_t)row] : AISettings::provider();
+    return row >= 0 && (size_t)row < g_providerRows.size() ? all[g_providerRows[(size_t)row]] : AISettings::provider();
 }
 
 std::string trimmed(const std::wstring& text) {
@@ -245,17 +248,31 @@ void showProvider() {
     requestLogin();
 }
 
-void fillProviders() {
-    SendMessageW(g_provider, CB_RESETCONTENT, 0, 0);
+//The services, then the programs (Codex, Claude Code, Antigravity) that are installed on this computer: with none installed, only the
+//services and the AI that runs on this computer are offered. The one in use stays listed even when its program went away, so that the
+//window says so (and offers "Chọn...") instead of changing the choice behind the user's back. Returns whether the rows changed.
+bool fillProviders() {
     const std::vector<vai::Provider>& all = vai::providers();
     std::string current = AISettings::providerId();
-    int select = 0;
+    std::vector<size_t> rows;
     for (size_t i = 0; i < all.size(); i++) {
-        SendMessageW(g_provider, CB_ADDSTRING, 0, (LPARAM)AIText::displayName(all[i]).c_str());
-        if (all[i].id == current)
-            select = (int)i;
+        const vai::agent::Agent* program = vai::agent::find(all[i].id);
+        if (program == NULL || all[i].id == current ||
+            !AIAgentRunner::findProgram(*program, utf8ToWideString(AISettings::programFor(all[i]))).empty())
+            rows.push_back(i);
+    }
+    if (rows == g_providerRows && SendMessageW(g_provider, CB_GETCOUNT, 0, 0) == (LRESULT)rows.size())
+        return false;
+    g_providerRows = rows;
+    SendMessageW(g_provider, CB_RESETCONTENT, 0, 0);
+    int select = 0;
+    for (size_t row = 0; row < rows.size(); row++) {
+        SendMessageW(g_provider, CB_ADDSTRING, 0, (LPARAM)AIText::displayName(all[rows[row]]).c_str());
+        if (all[rows[row]].id == current)
+            select = (int)row;
     }
     SendMessageW(g_provider, CB_SETCURSEL, select, 0);
+    return true;
 }
 
 //The address is saved when it is allowed; otherwise the reason is said and nothing changes
@@ -768,6 +785,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_ACTIVATE:
         //coming back to the window: the program may have been installed, and it may offer new models, in the meantime
+        if (LOWORD(wParam) != WA_INACTIVE && g_provider)
+            fillProviders();          //a program installed or removed meanwhile appears in or leaves the list
         if (LOWORD(wParam) != WA_INACTIVE && g_provider && chosenAgent() != NULL) {
             bool found = g_programFound;
             showProgram();

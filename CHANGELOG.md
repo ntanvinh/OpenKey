@@ -1,5 +1,9 @@
 # OpenKey Change Log
 
+##### VOpenKey 3.7.38 (build 116): (21/12/2026)
+- feat(mcp): bundle the VOpenKey AI MCP server in the macOS app
+- feat(ai): Settings > AI lists only the AI programs (Codex, Claude Code, Antigravity) installed on this computer; with none, it offers the services and the AI that runs on the computer (macOS and Windows)
+
 ##### VOpenKey 3.7.37 (build 115): (15/12/2026)
 - feat(mcp): bundle the VOpenKey AI MCP server in the macOS app
 - fix(panels): keep the suggestion bar above always-on-top chat windows

@@ -17,7 +17,9 @@
 extern AppDelegate* appDelegate;
 extern int vSwitchKeyStatus;
 
-@interface ConvertToolViewController ()
+@interface ConvertToolViewController () {
+    ShortcutRecorder* _shortcutRecorder;
+}
 
 @end
 
@@ -32,11 +34,22 @@ extern int vSwitchKeyStatus;
     [self styleButtons];
 }
 
+- (void)viewWillAppear {
+    [super viewWillAppear];
+    [self reloadShortcut];
+}
+
+- (void)reloadShortcut {
+    if (_shortcutRecorder != nil)
+        _shortcutRecorder.value = convertToolHotKey;
+}
+
 //The quick convert shortcut is recorded by pressing it, as the language switch is in the Settings window. The four
 //check boxes and the text field of the storyboard are replaced by it, in the same place.
 -(void)installShortcutRecorder {
     NSRect first = self.SControl.frame, last = self.SHotKey.frame;
     ShortcutRecorder* recorder = [[ShortcutRecorder alloc] init];
+    _shortcutRecorder = recorder;
     recorder.translatesAutoresizingMaskIntoConstraints = YES;
     recorder.frame = NSMakeRect(first.origin.x, NSMidY(last) - NSHeight(recorder.frame) / 2,
                                 NSWidth(recorder.frame), NSHeight(recorder.frame));
@@ -184,6 +197,8 @@ extern int vSwitchKeyStatus;
     [self.FromCode selectItemAtIndex:code];
     convertToolFromCode = [self.FromCode indexOfSelectedItem];
     convertToolToCode = [self.ToCode indexOfSelectedItem];
+    [[NSUserDefaults standardUserDefaults] setInteger:convertToolFromCode forKey:@"convertToolFromCode"];
+    [[NSUserDefaults standardUserDefaults] setInteger:convertToolToCode forKey:@"convertToolToCode"];
 }
 
 - (IBAction)onSControl:(NSButton *)sender {
