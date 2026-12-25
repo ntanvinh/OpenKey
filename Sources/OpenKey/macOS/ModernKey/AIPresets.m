@@ -25,7 +25,12 @@
     }
     return self;
 }
++(AIPreset*)userPresetWithIdentifier:(NSString*)identifier title:(NSString*)title summary:(NSString*)summary instruction:(NSString*)instruction {
+    return [[AIPreset alloc] initWithGroup:VOKFavoritePresetGroup identifier:identifier title:title summary:summary instruction:instruction poem:NO];
+}
 @end
+
+NSString* const VOKFavoritePresetGroup = @"favorite";
 
 @interface AIPresetGroup ()
 -(instancetype)initWithIdentifier:(NSString*)identifier title:(NSString*)title;
@@ -159,6 +164,10 @@ static NSString* const kPoemTail =
         ];
     });
     return all;
+}
+
++(AIPresetGroup*)favoriteGroup {
+    return [[AIPresetGroup alloc] initWithIdentifier:VOKFavoritePresetGroup title:@"Yêu thích"];
 }
 
 +(NSArray<AIPresetGroup*>*)groups {

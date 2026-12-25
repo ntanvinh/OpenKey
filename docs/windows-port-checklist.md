@@ -54,6 +54,13 @@ Try each on Windows 10 or 11, x64 and x86 (a 32 bit Windows or WoW64):
    poem says its rhymes were not checked; a tip shows what a button does; the Tab key reaches the tabs and the buttons of the selected tab only.
    In "Hoàn cảnh": type a few ideas ("sinh nhật chị Lan 30 tuổi, chúc sức khoẻ") and click "Chúc mừng" or "Gửi sếp": a whole message in the tone
    of the occasion, without names or numbers that were not typed.
+7b. Pinned and own conversions (added 2026-12-25, never run on Windows): with nothing pinned there are the 4 tabs and "Tuỳ chỉnh..." after them. The
+   right button of the mouse on a conversion (also while the box is empty and the buttons are off) and the menu key offer "Ghim vào Yêu thích": a
+   tab "Yêu thích" comes first and the open tab stays open; the 11th cannot be pinned. "Tuỳ chỉnh..." opens a window over the AI window, which does not
+   answer meanwhile: add one (it is a button once it has a title and an instruction), edit, delete (asks first), move a pinned one up and down; Esc and
+   "Xong" close it and the AI window has the keyboard again. The Tab key still goes from the box to the tabs, then the buttons. A long title is cut with
+   "…", a "&" in a title is shown. After a restart everything is as it was (%APPDATA%\VOpenKey\ai-presets-user.json); a broken file is kept as
+   ai-presets-user-unreadable-*.json and the 25 ready-made ones are all there.
 7b. Donate window (tray menu "Ủng hộ VOpenKey AI", or the button "Ủng hộ VOpenKey AI..." in "Gợi ý, snippet và công cụ...", next to "Cài đặt AI..."): the QR code is sharp (no blur, whole pixels
    per module) and a banking app reads it from the screen at 100%, 125%, 150% and 200% DPI; the window fits a 1366x768 screen at 100% and
    125% (at 150% on that size it may not: then make the QR smaller, see `px(190)` in `DonationDialog.cpp`); "Sao chép" puts the account

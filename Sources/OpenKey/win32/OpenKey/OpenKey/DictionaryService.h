@@ -64,6 +64,15 @@ std::vector<vdict::SearchItem> search(const std::string& query,
 std::vector<vdict::DefinitionSection> loadDefinitions(const vdict::SearchItem& item,
                                                       const std::string& filterDictId = "");
 
+std::vector<std::string> recentWords();
+std::vector<std::string> favoriteWords();
+bool isFavoriteWord(const std::string& word);
+bool toggleFavoriteWord(const std::string& word);
+void recordLookupWord(const std::string& word);
+void clearRecentWords();
+std::vector<vdict::SearchItem> lookupWords(const std::vector<std::string>& words,
+                                           const std::string& filterDictId = "");
+
 std::wstring utf8ToWide(const std::string& utf8);
 std::string wideToUtf8(const std::wstring& wide);
 

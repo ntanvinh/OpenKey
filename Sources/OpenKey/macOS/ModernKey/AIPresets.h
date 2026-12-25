@@ -34,7 +34,12 @@
 /// A poem: the AI is asked to keep to the rules of the form, but the answer is not checked for the number of syllables and the rhymes
 /// (VAlo does check, and asks again). The window says so under the answer.
 @property (nonatomic, readonly) BOOL isPoem;
+/// One that the user wrote (AIPresetStore keeps them); its group is VOKFavoritePresetGroup.
++(AIPreset*)userPresetWithIdentifier:(NSString*)identifier title:(NSString*)title summary:(NSString*)summary instruction:(NSString*)instruction;
 @end
+
+/// The identifier of the tab "Yêu thích".
+extern NSString* const VOKFavoritePresetGroup;
 
 /// A group of the presets, or of the sizes of the pictures: what a tab of the window, or a section of the menu of sizes, is called.
 @interface AIPresetGroup : NSObject
@@ -66,6 +71,8 @@
 
 /// The groups of the presets, in the order of the tabs.
 +(NSArray<AIPresetGroup*>*)groups;
+/// The tab "Yêu thích", which is not one of them: it is there only when the user pinned or wrote something (AIPresetStore).
++(AIPresetGroup*)favoriteGroup;
 /// In the order the buttons are shown: by group (tones, occasions, poems, length and translation), and inside a group as they were written.
 +(NSArray<AIPreset*>*)all;
 +(NSArray<AIPreset*>*)presetsInGroup:(NSString*)groupIdentifier;

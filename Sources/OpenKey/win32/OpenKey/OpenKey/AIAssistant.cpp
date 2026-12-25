@@ -9,6 +9,7 @@
 #include "AISettings.h"
 #include "AISettingsDialog.h"
 #include "AIText.h"
+#include "AIPresetManager.h"
 #include "../../../engine/AIPresets.h"
 #include "FeatureIds.h"
 #include "FeatureStorage.h"
@@ -18,6 +19,7 @@
 #include "PictureFile.h"
 #include "../../../engine/AIAgent.h"
 #include <shlwapi.h>
+#include <algorithm>
 #include <ctime>
 #include <set>
 
@@ -51,15 +53,17 @@ enum {
     kIdLabelInput,
     kIdLabelOutput,
     kIdPresetCaption,
-    kIdPresetFirst = 450,        //one button for each ready-made conversion, in the order of engine/ai/ai-presets.json
     kIdGroupFirst = 500,         //one tab for each group of the conversions
     kIdSizeCaption = 520,
-    kIdSize                      //the menu of the ready-made sizes of the picture
+    kIdSize,                     //the menu of the ready-made sizes of the picture
+    kIdCustomize,
+    kIdPresetFirst = 600         //one button for each of g_buttonPresets (up to 25 + 10 pinned + 50 of the user)
 };
 
 enum State { Idle, Generating, Done, Failed };
 
 const UINT_PTR kTimerSeconds = 1;
+const UINT kMessageTogglePin = WM_APP + 81;   //wParam: an index of g_buttonPresets. Posted: the button it comes from is made again by it.
 
 HWND g_window = NULL;
 HWND g_provider, g_model, g_agentModel = NULL, g_effort = NULL, g_faster = NULL, g_settings, g_context, g_input, g_ask, g_status, g_output, g_insert, g_copy, g_labelInput, g_labelOutput;
@@ -85,13 +89,21 @@ bool g_pendingOpen = false;
 
 //the ready-made conversions (engine/AIPresets.h): a row of buttons under the box
 vpreset::Presets g_presets;
+//what each button applies: the ready-made conversions in the order of engine/ai/ai-presets.json, then what the tab "Yêu thích" has (the pinned
+//ones, which have a second button there, and those of the user: AIPresetManager)
+std::vector<vpreset::Preset> g_buttonPresets;
+HWND g_customize = NULL, g_presetTip = NULL;
+int g_customizeWidth = 0;
 HWND g_presetCaption = NULL;
 std::vector<HWND> g_presetButtons;
 std::vector<int> g_presetWidths;
 std::vector<std::wstring> g_presetTips;
 int g_presetCaptionWidth = 0;
-int g_activePreset = -1;              //the one that the next "Tạo" applies; -1 none. Cleared when the text is edited and when the window opens.
-//the tabs of the conversions (one for each group of the file) and the buttons of the selected one; the ready-made sizes of the picture
+int g_activePreset = -1;              //the one (an index of g_buttonPresets) that the next "Tạo" applies; -1 none. Cleared when the text is edited and when the window opens.
+//the tabs of the conversions ("Yêu thích" when it has something, then one for each group of the file) and the buttons of the selected one; the
+//ready-made sizes of the picture
+const char kFavoriteGroup[] = "favorite";
+std::vector<vpreset::Group> g_groups;
 std::vector<HWND> g_groupButtons;
 std::vector<int> g_groupWidths;
 std::vector<int> g_presetGroups;      //for each button of a conversion, the index of its tab
@@ -157,26 +169,36 @@ void appendOutput(const std::wstring& piece) {
     g_updatingOutput = false;
 }
 
+//the providers in the order of the rows of the box: uninstalled Agent CLIs are omitted (same as AISettingsDialog)
+std::vector<size_t> g_providerRows;
+
 const vai::Provider& chosenProvider() {
     int row = (int)SendMessageW(g_provider, CB_GETCURSEL, 0, 0);
     const std::vector<vai::Provider>& all = vai::providers();
-    return row >= 0 && (size_t)row < all.size() ? all[(size_t)row] : AISettings::provider();
+    return row >= 0 && (size_t)row < g_providerRows.size() ? all[g_providerRows[(size_t)row]] : AISettings::provider();
 }
 
 void fillProviders() {
     SendMessageW(g_provider, CB_RESETCONTENT, 0, 0);
     const std::vector<vai::Provider>& all = vai::providers();
     std::string current = AISettings::providerId();
+    g_providerRows.clear();
     int select = 0;
     for (size_t i = 0; i < all.size(); i++) {
+        const vai::agent::Agent* program = vai::agent::find(all[i].id);
+        if (program != NULL && all[i].id != current &&
+            AIAgentRunner::findProgram(*program, utf8ToWideString(AISettings::programFor(all[i]))).empty())
+            continue;
+        g_providerRows.push_back(i);
         std::wstring name = AIText::displayName(all[i]);
         if (!AISettings::isReady(all[i]))
             name += L" - chưa cài đặt";
         SendMessageW(g_provider, CB_ADDSTRING, 0, (LPARAM)name.c_str());
         if (all[i].id == current)
-            select = (int)i;
+            select = (int)g_providerRows.size() - 1;
     }
-    SendMessageW(g_provider, CB_SETCURSEL, select, 0);
+    if (!g_providerRows.empty())
+        SendMessageW(g_provider, CB_SETCURSEL, select, 0);
 }
 
 std::wstring nameOfEffort(const std::string& effort) {
@@ -303,9 +325,10 @@ bool hasText() {
 //a button of a conversion is down while it is the one that applies, and works when there is a text to convert and no answer on its way
 void updatePresetButtons() {
     bool enabled = hasText() && g_state != Generating;
+    std::string active = g_activePreset >= 0 ? g_buttonPresets[(size_t)g_activePreset].id : std::string();
     for (size_t i = 0; i < g_presetButtons.size(); i++) {
         EnableWindow(g_presetButtons[i], enabled);
-        SendMessageW(g_presetButtons[i], BM_SETCHECK, (int)i == g_activePreset ? BST_CHECKED : BST_UNCHECKED, 0);
+        SendMessageW(g_presetButtons[i], BM_SETCHECK, g_buttonPresets[i].id == active ? BST_CHECKED : BST_UNCHECKED, 0);
     }
 }
 
@@ -432,8 +455,8 @@ void ask() {
     //a conversion that was chosen goes in front of the text; it is not written in the box, the button that is down says which one it is
     std::string request = wideStringToUtf8(prompt);
     g_poemRequest = false;
-    if (g_activePreset >= 0 && (size_t)g_activePreset < g_presets.list.size()) {
-        const vpreset::Preset& preset = g_presets.list[(size_t)g_activePreset];
+    if (g_activePreset >= 0 && (size_t)g_activePreset < g_buttonPresets.size()) {
+        const vpreset::Preset& preset = g_buttonPresets[(size_t)g_activePreset];
         request = vpreset::buildPrompt(g_presets, preset, request);
         g_poemRequest = preset.poem;
     }
@@ -619,7 +642,7 @@ void stop() {
 
 //A click on a conversion: chooses it and asks at once. Nothing happens while an answer is on its way.
 void applyPreset(int index) {
-    if (g_state == Generating || index < 0 || (size_t)index >= g_presets.list.size())
+    if (g_state == Generating || index < 0 || (size_t)index >= g_buttonPresets.size())
         return;
     if (!hasText()) {
         setHint(L"Hãy nhập hoặc dán đoạn văn cần chuyển đổi trước.");
@@ -710,22 +733,35 @@ void copyAndClose() {
 
 //The ready-made conversions: a row with the caption and the tabs, and under it the buttons of the selected tab, in rows that break where the width
 //of the window ends (a row of controls does not wrap by itself). Without groups in the file there are no tabs and the buttons follow the caption.
+//"Tuỳ chỉnh..." follows the tabs; when they do not all fit in one row the caption goes, as the tabs say what they are.
 //With `move` false it only measures. Returns the height the rows need.
 int layoutPresets(int x, int y, int width, bool move) {
     if (g_presetButtons.empty())
         return 0;
     int gap = px(6), rowHeight = px(26);
     bool tabs = !g_groupButtons.empty();
-    if (move)
+    int need = g_presetCaptionWidth + gap + g_customizeWidth;
+    for (size_t i = 0; i < g_groupWidths.size(); i++)
+        need += g_groupWidths[i] + gap;
+    bool caption = !tabs || need <= width;
+    if (move) {
         MoveWindow(g_presetCaption, x, y + px(4), g_presetCaptionWidth, px(20), TRUE);
-    int rowY = y, cx = x + g_presetCaptionWidth + gap;
+        ShowWindow(g_presetCaption, caption ? SW_SHOW : SW_HIDE);
+    }
+    int rowY = y, cx = caption ? x + g_presetCaptionWidth + gap : x;
     if (tabs) {
-        for (size_t i = 0; i < g_groupButtons.size(); i++) {
+        for (size_t i = 0; i <= g_groupButtons.size(); i++) {
+            bool last = i == g_groupButtons.size();
+            int w = last ? g_customizeWidth : g_groupWidths[i];
+            if (cx > x && cx + w > x + width) {
+                rowY += rowHeight + px(4);
+                cx = x;
+            }
             if (move)
-                MoveWindow(g_groupButtons[i], cx, y, g_groupWidths[i], rowHeight, TRUE);
-            cx += g_groupWidths[i] + gap;
+                MoveWindow(last ? g_customize : g_groupButtons[i], cx, rowY, w, rowHeight, TRUE);
+            cx += w + gap;
         }
-        rowY = y + rowHeight + px(4);
+        rowY += rowHeight + px(4);
         cx = x;
     }
     int rowStart = cx;
@@ -873,6 +909,79 @@ void selectGroup(int index) {
     InvalidateRect(g_window, NULL, TRUE);
 }
 
+void buildPresets();
+
+//The user pinned, wrote, changed or deleted something: the tabs and the buttons are made again, on the tab that was open
+void rebuildPresets() {
+    std::string open = (size_t)g_activeGroup < g_groups.size() ? g_groups[(size_t)g_activeGroup].id : std::string();
+    std::string active = g_activePreset >= 0 ? g_buttonPresets[(size_t)g_activePreset].id : std::string();
+    HWND focus = GetFocus();
+    bool lost = focus != NULL && (focus == g_customize || std::find(g_presetButtons.begin(), g_presetButtons.end(), focus) != g_presetButtons.end() ||
+                                  std::find(g_groupButtons.begin(), g_groupButtons.end(), focus) != g_groupButtons.end());
+    buildPresets();
+    //what "Tạo lại" asks again is the conversion as it is now; one that was deleted applies no more
+    for (size_t i = 0; i < g_buttonPresets.size() && g_activePreset < 0; i++)
+        if (g_buttonPresets[i].id == active)
+            g_activePreset = (int)i;
+    int group = 0;
+    for (size_t i = 0; i < g_groups.size(); i++)
+        if (g_groups[i].id == open)
+            group = (int)i;
+    selectGroup(group);
+    updatePresetButtons();
+    if (lost)
+        SetFocus(g_input);
+}
+
+void togglePin(size_t index) {
+    if (index >= g_buttonPresets.size())
+        return;
+    std::string id = g_buttonPresets[index].id;
+    std::wstring title = utf8ToWideString(g_buttonPresets[index].title);
+    vpreset::UserPresets& user = AIPresetManager::presets(g_presets);
+    bool wasPinned = user.isPinned(id);
+    if (!(wasPinned ? user.unpin(id) : user.pin(id)))
+        return;
+    bool saved = AIPresetManager::save();
+    rebuildPresets();
+    if (g_state != Generating)                       //the line is for the progress then
+        setStatus(!saved ? std::wstring(L"Không ghi được file ghim vào thư mục dữ liệu của VOpenKey AI.")
+                         : (wasPinned ? L"Đã bỏ ghim \"" + title + L"\"." : L"Đã ghim \"" + title + L"\" vào thẻ Yêu thích."));
+}
+
+//The right button of the mouse (or the menu key) on a conversion: pin it in "Yêu thích", or take it out. A button that is off, as they all are while
+//the box is empty, gets no message of the mouse: it goes to this window, which looks for the button itself.
+bool showPresetMenu(HWND from, LPARAM where) {
+    POINT at = {(short)LOWORD(where), (short)HIWORD(where)};
+    if (from == g_window && where != -1) {
+        POINT inside = at;
+        ScreenToClient(g_window, &inside);
+        from = ChildWindowFromPointEx(g_window, inside, CWP_SKIPINVISIBLE);
+    }
+    std::vector<HWND>::iterator found = std::find(g_presetButtons.begin(), g_presetButtons.end(), from);
+    if (from == NULL || found == g_presetButtons.end())
+        return false;
+    size_t index = (size_t)(found - g_presetButtons.begin());
+    if (where == -1) {                               //from the keyboard
+        RECT rect;
+        GetWindowRect(from, &rect);
+        at.x = rect.left;
+        at.y = rect.bottom;
+    }
+    const vpreset::UserPresets& user = AIPresetManager::presets(g_presets);
+    bool pinned = user.isPinned(g_buttonPresets[index].id), possible = pinned || user.canPinMore();
+    HMENU menu = CreatePopupMenu();
+    if (!menu)
+        return true;
+    AppendMenuW(menu, MF_STRING | (possible ? MF_ENABLED : MF_GRAYED), 1,
+                pinned ? L"Bỏ ghim" : (possible ? L"Ghim vào Yêu thích" : L"Ghim vào Yêu thích (đã đủ 10 kiểu)"));
+    int chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, at.x, at.y, 0, g_window, NULL);
+    DestroyMenu(menu);
+    if (chosen == 1)
+        PostMessageW(g_window, kMessageTogglePin, (WPARAM)index, 0);
+    return true;
+}
+
 //A row of the menu of sizes was chosen: "Tự chọn" and the sizes are choices, the title of a group is not (the choice goes back)
 void chooseSize() {
     int row = (int)SendMessageW(g_sizeCombo, CB_GETCURSEL, 0, 0);
@@ -945,7 +1054,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         int id = GetDlgCtrlID((HWND)lParam);
         bool quiet = id == kIdContext || id == kIdModel || id == kIdStatus;
         bool error = id == kIdStatus && g_state == Failed;
-        SetTextColor((HDC)wParam, error ? RGB(200, 40, 40) : (quiet ? theme.secondaryText : theme.text));
+        SetTextColor((HDC)wParam, error ? theme.errorText : (quiet ? theme.secondaryText : theme.text));
         SetBkColor((HDC)wParam, theme.background);
         return (LRESULT)g_backgroundBrush;
     }
@@ -973,6 +1082,8 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             applyPreset(id - kIdPresetFirst);
         } else if (id >= kIdGroupFirst && id < kIdGroupFirst + (int)g_groupButtons.size() && HIWORD(wParam) == BN_CLICKED) {
             selectGroup(id - kIdGroupFirst);
+        } else if (id == kIdCustomize) {
+            AIPresetManager::show(window, g_presets, rebuildPresets);
         } else if (id == kIdSize && HIWORD(wParam) == CBN_SELCHANGE) {
             chooseSize();
         } else if (id == kIdInput && HIWORD(wParam) == EN_CHANGE) {
@@ -1008,6 +1119,13 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     }
+    case WM_CONTEXTMENU:
+        if (showPresetMenu((HWND)wParam, lParam))
+            return 0;
+        break;
+    case kMessageTogglePin:
+        togglePin((size_t)wParam);
+        return 0;
     case WM_TIMER:
         if (wParam == kTimerSeconds) {
             tickSeconds();
@@ -1078,6 +1196,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         }
         return 0;
     }
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        if (FeatureTheme::isThemeChangeMessage(message, lParam)) {
+            FeatureTheme::Colors theme = FeatureTheme::colors();
+            if (g_fieldBrush) DeleteObject(g_fieldBrush);
+            if (g_backgroundBrush) DeleteObject(g_backgroundBrush);
+            g_fieldBrush = CreateSolidBrush(theme.field);
+            g_backgroundBrush = CreateSolidBrush(theme.background);
+            FeatureTheme::applyWindowTheme(window);
+            RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+        }
+        return 0;
     case WM_CLOSE:
         AIAssistant::hide();
         return 0;
@@ -1087,11 +1217,14 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         g_presetButtons.clear();
         g_presetWidths.clear();
         g_presetTips.clear();
-        g_presetCaption = NULL;
+        g_presetCaption = g_customize = g_presetTip = NULL;
+        g_buttonPresets.clear();
+        g_groups.clear();
         g_groupButtons.clear();
         g_groupWidths.clear();
         g_presetGroups.clear();
         g_activeGroup = 0;
+        g_activePreset = -1;
         g_sizeCaption = g_sizeCombo = NULL;
         g_sizeRows.clear();
         g_chosenSize = g_requestedSize = -1;
@@ -1102,8 +1235,41 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-//The row of ready-made conversions, from the file of the program; without a usable file there is no row and the window is what it was.
+//A button (a tab, a conversion): push-like check boxes, as a radio group breaks when the control that ends it is hidden; the state is set by hand.
+//A title of the user can be long: it is cut, and the tip has it whole. Its "&" is a letter, not the mark of a shortcut key.
+HWND presetButton(HDC dc, const std::string& title, int id, bool ofUser, int& width) {
+    std::wstring text = utf8ToWideString(title);
+    const int widest = px(220);
+    SIZE size = {0, 0};
+    GetTextExtentPoint32W(dc, text.c_str(), (int)text.size(), &size);
+    if (ofUser && size.cx + px(24) > widest) {
+        while (!text.empty() && size.cx + px(24) > widest) {
+            text.resize(text.size() - 1);
+            std::wstring cut = text + L"\x2026";
+            GetTextExtentPoint32W(dc, cut.c_str(), (int)cut.size(), &size);
+        }
+        text += L"\x2026";
+    }
+    if (ofUser)
+        for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2))
+            text.insert(at, 1, L'&');
+    width = size.cx + px(24);
+    return child(L"BUTTON", text.c_str(), WS_TABSTOP | BS_CHECKBOX | BS_PUSHLIKE, id);
+}
+
+//The row of ready-made conversions, from the file of the program, and what the user pinned or wrote; without a usable file there is no row and the
+//window is what it was. Called again when the user changes something: what was there is removed first.
 void buildPresets() {
+    for (size_t i = 0; i < g_presetButtons.size(); i++)
+        DestroyWindow(g_presetButtons[i]);
+    for (size_t i = 0; i < g_groupButtons.size(); i++)
+        DestroyWindow(g_groupButtons[i]);
+    if (g_presetTip) DestroyWindow(g_presetTip);
+    if (g_presetCaption) DestroyWindow(g_presetCaption);
+    if (g_customize) DestroyWindow(g_customize);
+    g_customize = g_presetTip = NULL;
+    g_buttonPresets.clear();
+    g_groups.clear();
     g_presetButtons.clear();
     g_presetWidths.clear();
     g_presetTips.clear();
@@ -1121,25 +1287,57 @@ void buildPresets() {
     SIZE size = {0, 0};
     GetTextExtentPoint32W(dc, L"Chuyển đổi nhanh:", 17, &size);
     g_presetCaptionWidth = size.cx + px(6);
-    //the tabs: push-like check boxes (a radio group breaks when the control that ends it is hidden); the state is set by hand
-    for (size_t i = 0; i < g_presets.groups.size() && i < 8; i++) {
-        std::wstring title = utf8ToWideString(g_presets.groups[i].title);
-        HWND tab = child(L"BUTTON", title.c_str(), WS_TABSTOP | BS_CHECKBOX | BS_PUSHLIKE, kIdGroupFirst + (int)i);
-        GetTextExtentPoint32W(dc, title.c_str(), (int)title.size(), &size);
+    g_buttonPresets = g_presets.list;
+    g_groups = g_presets.groups;
+    if (!g_groups.empty()) {
+        const vpreset::UserPresets& user = AIPresetManager::presets(g_presets);
+        std::vector<std::string> favorites = user.favorites();
+        for (size_t i = 0; i < favorites.size(); i++) {
+            const vpreset::UserPreset* own = user.find(favorites[i]);
+            const vpreset::Preset* ready = vpreset::find(g_presets, favorites[i]);
+            vpreset::Preset preset = ready != NULL ? *ready : vpreset::Preset();
+            if (own != NULL) {
+                if (!own->usable())
+                    continue;                           //still being written
+                preset.id = own->id;
+                preset.title = own->title;
+                preset.summary = own->summary;
+                preset.instruction = own->instruction;
+                preset.poem = false;
+            }
+            preset.group = kFavoriteGroup;
+            g_buttonPresets.push_back(preset);
+        }
+        if (g_buttonPresets.size() > g_presets.list.size()) {
+            vpreset::Group favorite;
+            favorite.id = kFavoriteGroup;
+            favorite.title = wideStringToUtf8(L"Yêu thích");
+            g_groups.insert(g_groups.begin(), favorite);
+        }
+        g_customize = child(L"BUTTON", L"Tuỳ chỉnh...", WS_TABSTOP | BS_PUSHBUTTON, kIdCustomize);
+        GetTextExtentPoint32W(dc, L"Tuỳ chỉnh...", 12, &size);
+        g_customizeWidth = size.cx + px(24);
+    }
+    for (size_t i = 0; i < g_groups.size() && i < 8; i++) {
+        int width = 0;
+        HWND tab = presetButton(dc, g_groups[i].title, kIdGroupFirst + (int)i, false, width);
         g_groupButtons.push_back(tab);
-        g_groupWidths.push_back(size.cx + px(24));
+        g_groupWidths.push_back(width);
         SendMessageW(tab, BM_SETCHECK, i == 0 ? BST_CHECKED : BST_UNCHECKED, 0);
     }
-    for (size_t i = 0; i < g_presets.list.size(); i++) {
-        std::wstring title = utf8ToWideString(g_presets.list[i].title);
-        HWND button = child(L"BUTTON", title.c_str(), WS_TABSTOP | BS_CHECKBOX | BS_PUSHLIKE, kIdPresetFirst + (int)i);
-        GetTextExtentPoint32W(dc, title.c_str(), (int)title.size(), &size);
+    for (size_t i = 0; i < g_buttonPresets.size(); i++) {
+        const vpreset::Preset& preset = g_buttonPresets[i];
+        int width = 0;
+        HWND button = presetButton(dc, preset.title, kIdPresetFirst + (int)i, i >= g_presets.list.size(), width);
         g_presetButtons.push_back(button);
-        g_presetWidths.push_back(size.cx + px(24));
-        g_presetTips.push_back(utf8ToWideString(g_presets.list[i].summary));
+        g_presetWidths.push_back(width);
+        std::string tip = preset.summary;
+        if (i >= g_presets.list.size())
+            tip = preset.summary.empty() ? preset.title : preset.title + "\n" + preset.summary;
+        g_presetTips.push_back(utf8ToWideString(tip));
         int group = -1;
-        for (size_t g = 0; g < g_presets.groups.size() && g < g_groupButtons.size(); g++)
-            if (g_presets.groups[g].id == g_presets.list[i].group)
+        for (size_t g = 0; g < g_groups.size() && g < g_groupButtons.size(); g++)
+            if (g_groups[g].id == preset.group)
                 group = (int)g;
         if (group < 0 && !g_groupButtons.empty())
             group = 0;                                  //a preset of a group that has no tab is in the first
@@ -1147,11 +1345,23 @@ void buildPresets() {
         if (!g_groupButtons.empty() && group != g_activeGroup)
             ShowWindow(button, SW_HIDE);                //only the first tab is shown at first
     }
+    //Tab goes through them after the box, also when they are made again after the controls that follow
+    std::vector<HWND> order(1, g_presetCaption);
+    order.insert(order.end(), g_groupButtons.begin(), g_groupButtons.end());
+    if (g_customize)
+        order.push_back(g_customize);
+    order.insert(order.end(), g_presetButtons.begin(), g_presetButtons.end());
+    HWND before = g_input;
+    for (size_t i = 0; i < order.size(); i++) {
+        SetWindowPos(order[i], before, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        before = order[i];
+    }
     SelectObject(dc, old);
     ReleaseDC(g_window, dc);
     //what each does, as a tip (the list of the tips is complete before the first is given out: it must not move)
     HWND tip = CreateWindowExW(0, TOOLTIPS_CLASSW, NULL, WS_POPUP | TTS_ALWAYSTIP, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT,
                                g_window, NULL, GetModuleHandleW(NULL), NULL);
+    g_presetTip = tip;
     if (!tip)
         return;
     SendMessageW(tip, TTM_SETMAXTIPWIDTH, 0, px(320));
@@ -1226,6 +1436,7 @@ bool create() {
                                CW_USEDEFAULT, CW_USEDEFAULT, px(700), px(700), NULL, NULL, instance, NULL);
     if (!g_window)
         return false;
+    FeatureTheme::applyWindowTheme(g_window);
     FeatureWindows::registerDialog(g_window);
     g_provider = child(L"COMBOBOX", L"", WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST, kIdProvider);
     g_model = child(L"STATIC", L"", SS_ENDELLIPSIS, kIdModel);
@@ -1343,6 +1554,7 @@ bool isVisible() {
 void hide() {
     if (!g_window)
         return;
+    AIPresetManager::close();
     stopRequest();
     g_state = Idle;
     g_activePreset = -1;

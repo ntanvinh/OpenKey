@@ -25,6 +25,7 @@
 
 -(void)setRunOnStartup:(BOOL)val;
 -(void)loadDefaultConfig;
+-(void)fillData;
 
 -(void)setGrayIcon:(BOOL)val;
 

@@ -21,15 +21,17 @@ const int kIdAdd = 205;
 const int kIdDelete = 206;
 const int kIdRestore = 207;
 const int kIdHint = 208;
+const int kIdFilter = 209;
 
 HWND g_window = NULL;
-HWND g_list, g_title, g_keywords, g_content, g_add, g_delete, g_restore;
+HWND g_filter = NULL, g_list, g_title, g_keywords, g_content, g_add, g_delete, g_restore;
 HWND g_labelTitle, g_labelKeywords, g_labelContent, g_hint;
 HFONT g_font = NULL;
 HBRUSH g_fieldBrush = NULL, g_backgroundBrush = NULL;
 int g_dpi = 96;
 bool g_filling = false;       //the fields are being filled from the list: that is not an edit by the user
 int g_selected = -1;          //position in the store of the snippet in the fields
+std::vector<size_t> g_shown;  //maps visible row in g_list -> real index in SnippetService::store().snippets()
 
 int px(int at96) {
     return FeatureTheme::scale(at96, g_dpi);
@@ -66,28 +68,46 @@ std::wstring toEdit(const std::string& utf8) {
     return result;
 }
 
-void fillList(int selectPosition) {
+void fillList(int selectStorePosition) {
     SendMessageW(g_list, LB_RESETCONTENT, 0, 0);
     const std::vector<vsnippet::Snippet>& all = SnippetService::store().snippets();
-    for (size_t i = 0; i < all.size(); i++) {
-        std::wstring title = utf8ToWideString(all[i].title);
+    std::string query = g_filter ? wideStringToUtf8(textOf(g_filter)) : std::string();
+    g_shown.clear();
+    if (query.empty()) {
+        g_shown.reserve(all.size());
+        for (size_t i = 0; i < all.size(); i++)
+            g_shown.push_back(i);
+    } else {
+        g_shown = SnippetService::store().search(query);
+    }
+
+    int rowToSelect = -1;
+    for (size_t row = 0; row < g_shown.size(); row++) {
+        size_t pos = g_shown[row];
+        if (pos >= all.size())
+            continue;
+        std::wstring title = utf8ToWideString(all[pos].title);
         if (title.empty())
             title = L"(chưa đặt tên)";
         SendMessageW(g_list, LB_ADDSTRING, 0, (LPARAM)title.c_str());
+        if (selectStorePosition >= 0 && pos == (size_t)selectStorePosition)
+            rowToSelect = (int)row;
     }
-    if (selectPosition >= 0 && (size_t)selectPosition < all.size())
-        SendMessageW(g_list, LB_SETCURSEL, selectPosition, 0);
+    if (rowToSelect < 0 && !g_shown.empty())
+        rowToSelect = 0;
+    if (rowToSelect >= 0)
+        SendMessageW(g_list, LB_SETCURSEL, rowToSelect, 0);
 }
 
 void showSelected() {
     int row = (int)SendMessageW(g_list, LB_GETCURSEL, 0, 0);
     const std::vector<vsnippet::Snippet>& all = SnippetService::store().snippets();
-    bool valid = row >= 0 && (size_t)row < all.size();
-    g_selected = valid ? row : -1;
+    bool valid = row >= 0 && (size_t)row < g_shown.size() && g_shown[(size_t)row] < all.size();
+    g_selected = valid ? (int)g_shown[(size_t)row] : -1;
     g_filling = true;
-    SetWindowTextW(g_title, valid ? utf8ToWideString(all[(size_t)row].title).c_str() : L"");
-    SetWindowTextW(g_keywords, valid ? utf8ToWideString(all[(size_t)row].keywords).c_str() : L"");
-    SetWindowTextW(g_content, valid ? toEdit(all[(size_t)row].content).c_str() : L"");
+    SetWindowTextW(g_title, valid ? utf8ToWideString(all[(size_t)g_selected].title).c_str() : L"");
+    SetWindowTextW(g_keywords, valid ? utf8ToWideString(all[(size_t)g_selected].keywords).c_str() : L"");
+    SetWindowTextW(g_content, valid ? toEdit(all[(size_t)g_selected].content).c_str() : L"");
     g_filling = false;
     EnableWindow(g_title, valid);
     EnableWindow(g_keywords, valid);
@@ -102,18 +122,26 @@ void editedByUser() {
         return;
     SnippetService::store().update((size_t)g_selected, fromEdit(g_title), fromEdit(g_keywords), fromEdit(g_content));
     SnippetService::changed();
-    //the title in the list follows what is typed
-    std::wstring title = textOf(g_title);
-    if (title.empty())
-        title = L"(chưa đặt tên)";
-    SendMessageW(g_list, LB_DELETESTRING, g_selected, 0);
-    SendMessageW(g_list, LB_INSERTSTRING, g_selected, (LPARAM)title.c_str());
-    SendMessageW(g_list, LB_SETCURSEL, g_selected, 0);
+    //the title in the list follows what is typed (update the visible row, not the store index)
+    int row = (int)SendMessageW(g_list, LB_GETCURSEL, 0, 0);
+    if (row >= 0 && (size_t)row < g_shown.size() && (int)g_shown[(size_t)row] == g_selected) {
+        std::wstring title = textOf(g_title);
+        if (title.empty())
+            title = L"(chưa đặt tên)";
+        SendMessageW(g_list, LB_DELETESTRING, row, 0);
+        SendMessageW(g_list, LB_INSERTSTRING, row, (LPARAM)title.c_str());
+        SendMessageW(g_list, LB_SETCURSEL, row, 0);
+    }
 }
 
 void addSnippet() {
     size_t position = SnippetService::store().add(SnippetService::newIdentifier(), "Snippet mới", "", "");
     SnippetService::changed();
+    if (g_filter) {
+        g_filling = true;
+        SetWindowTextW(g_filter, L"");
+        g_filling = false;
+    }
     fillList((int)position);
     showSelected();
     SetFocus(g_title);
@@ -132,10 +160,14 @@ void deleteSnippet() {
     if (MessageBoxW(g_window, question.c_str(), L"Xoá snippet", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES)
         return;
     int position = g_selected;
+    int oldRow = (int)SendMessageW(g_list, LB_GETCURSEL, 0, 0);
     SnippetService::store().remove((size_t)position);
     SnippetService::changed();
-    int count = (int)SnippetService::store().snippets().size();
-    fillList((std::min)(position, count - 1));
+    fillList(-1);
+    if (!g_shown.empty() && oldRow >= 0) {
+        int nextRow = (std::min)(oldRow, (int)g_shown.size() - 1);
+        SendMessageW(g_list, LB_SETCURSEL, nextRow, 0);
+    }
     showSelected();
 }
 
@@ -157,7 +189,11 @@ void layout() {
     int pad = px(12), listWidth = (std::max)(px(180), width / 3);
     int buttonHeight = px(30), buttonsTop = height - pad - buttonHeight;
 
-    MoveWindow(g_list, pad, pad, listWidth, buttonsTop - pad * 2, TRUE);
+    int filterHeight = px(28);
+    if (g_filter)
+        MoveWindow(g_filter, pad, pad, listWidth, filterHeight, TRUE);
+    int listTop = pad + filterHeight + px(6);
+    MoveWindow(g_list, pad, listTop, listWidth, (std::max)(px(60), buttonsTop - listTop - pad), TRUE);
     int buttonWidth = (listWidth - px(8)) / 2;
     MoveWindow(g_add, pad, buttonsTop, buttonWidth, buttonHeight, TRUE);
     MoveWindow(g_delete, pad + buttonWidth + px(8), buttonsTop, buttonWidth, buttonHeight, TRUE);
@@ -216,6 +252,12 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     }
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
+        case kIdFilter:
+            if (HIWORD(wParam) == EN_CHANGE && !g_filling) {
+                fillList(g_selected);
+                showSelected();
+            }
+            break;
         case kIdList:
             if (HIWORD(wParam) == LBN_SELCHANGE)
                 showSelected();
@@ -233,6 +275,18 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             SnippetService::flush();
             ShowWindow(window, SW_HIDE);
             break;
+        }
+        return 0;
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        if (FeatureTheme::isThemeChangeMessage(message, lParam)) {
+            FeatureTheme::Colors theme = FeatureTheme::colors();
+            if (g_fieldBrush) DeleteObject(g_fieldBrush);
+            if (g_backgroundBrush) DeleteObject(g_backgroundBrush);
+            g_fieldBrush = CreateSolidBrush(theme.field);
+            g_backgroundBrush = CreateSolidBrush(theme.background);
+            FeatureTheme::applyWindowTheme(window);
+            RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
         }
         return 0;
     case WM_CLOSE:
@@ -272,7 +326,10 @@ bool create() {
                                CW_USEDEFAULT, px(760), px(520), NULL, NULL, instance, NULL);
     if (!g_window)
         return false;
+    FeatureTheme::applyWindowTheme(g_window);
     FeatureWindows::registerDialog(g_window);
+    g_filter = child(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdFilter, WS_EX_CLIENTEDGE);
+    SendMessageW(g_filter, EM_SETCUEBANNER, TRUE, (LPARAM)L"Lọc snippet...");
     g_list = child(L"LISTBOX", L"", WS_VSCROLL | WS_TABSTOP | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT, kIdList, WS_EX_CLIENTEDGE);
     g_labelTitle = child(L"STATIC", L"Tiêu đề", 0, 0);
     g_title = child(L"EDIT", L"", WS_TABSTOP | ES_AUTOHSCROLL, kIdTitle, WS_EX_CLIENTEDGE);
@@ -300,6 +357,11 @@ bool isVisible() {
 void show() {
     if (!create())
         return;
+    if (g_filter) {
+        g_filling = true;
+        SetWindowTextW(g_filter, L"");
+        g_filling = false;
+    }
     fillList(0);
     showSelected();
     ShowWindow(g_window, SW_SHOWNORMAL);

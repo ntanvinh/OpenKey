@@ -7,6 +7,8 @@
 #import "AIAgentCLI.h"
 #import "AIKeychain.h"
 #import "AIPresets.h"
+#import "AIPresetManager.h"
+#import "AIPresetStore.h"
 #import "AILightbox.h"
 #import "AIProgress.h"
 #import "AIOllamaRuntime.h"
@@ -108,7 +110,10 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     NSButton* _speedButton;
     NSStackView* _presetStrip;              //the ready-made conversions under the box: a caption, then one button per preset
     NSArray<NSButton*>* _presetButtons;     //all of them, in the order of +[AIPresets all]
-    NSSegmentedControl* _groupControl;      //the tabs of the conversions, one for each group of AIPresets
+    NSArray<NSButton*>* _favoriteButtons;   //those of the tab "Yêu thích": what the user pinned (a second button of it) or wrote
+    NSSegmentedControl* _groupControl;      //the tabs of the conversions: "Yêu thích" when it has something, then one for each group of AIPresets
+    NSArray<AIPresetGroup*>* _groups;       //what the tabs are, in order
+    AIPresetManager* _presetManager;        //while its sheet is open
     NSArray<NSStackView*>* _groupStacks;    //the rows of buttons of each group, in the order of the tabs; only that of the selected tab is shown
     NSPopUpButton* _sizePopUp;              //the ready-made sizes of the picture
     AIImageSize* _imageSize;                //the one that is chosen in it (nil: the AI chooses)
@@ -222,6 +227,12 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 -(NSImageView*)imageView { [self buildIfNeeded]; return _imageView; }
 -(NSURL*)resultImageURL { return _resultImageURL; }
 -(NSSegmentedControl*)presetGroupControl { [self buildIfNeeded]; return _groupControl; }
+-(NSArray<NSButton*>*)favoriteButtons { [self buildIfNeeded]; return _favoriteButtons; }
+-(AIPresetStore*)presetStore {
+    if (_presetStore == nil)
+        _presetStore = [AIPresetStore shared];
+    return _presetStore;
+}
 -(NSPopUpButton*)imageSizePopUp { [self buildIfNeeded]; return _sizePopUp; }
 -(AIImageSize*)selectedImageSize { return _imageSize; }
 -(NSSize)resultImageSize { return _resultPixelSize; }
@@ -505,16 +516,20 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 //The ready-made conversions: a row of tabs (one for each group of presets), and under it the small buttons of the tab that is selected, in rows
 //that break where the width of the window ends (a stack view does not wrap by itself, and the width of the window never changes, so the rows
 //are cut once, here). The one that was chosen is filled with the accent colour. A caption says what they are. The buttons of all the tabs
-//exist (a test and the accessibility tree reach them); the rows of the others are hidden, and a hidden row takes no room.
+//exist (a test and the accessibility tree reach them); the rows of the others are hidden, and a hidden row takes no room. The strip is made
+//again when the user pins, writes or deletes a conversion (rebuildPresetStrip).
 -(NSStackView*)buildPresetStripWithWidth:(CGFloat)width {
-    const CGFloat gap = 6;
     //one line, not a wrapping label: a wrapping label has no width of its own and was laid out as narrow as one word
     NSTextField* caption = [NSTextField labelWithString:@"Chuyển đổi nhanh:"];
     caption.font = [NSFont systemFontOfSize:11];
     caption.textColor = [NSColor secondaryLabelColor];
     caption.translatesAutoresizingMaskIntoConstraints = NO;
 
+    NSArray<AIPreset*>* favorites = self.presetStore.favorites;
     NSArray<AIPresetGroup*>* groups = [AIPresets groups];
+    if (favorites.count > 0)
+        groups = [@[[AIPresets favoriteGroup]] arrayByAddingObjectsFromArray:groups];
+    _groups = groups;
     NSMutableArray<NSString*>* titles = [NSMutableArray array];
     for (AIPresetGroup* group in groups)
         [titles addObject:group.title];
@@ -527,59 +542,31 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     [_groupControl setAccessibilityLabel:@"Nhóm chuyển đổi"];
     for (NSUInteger i = 0; i < groups.count; i++)
         [_groupControl setToolTip:[NSString stringWithFormat:@"Nhóm “%@”", groups[i].title] forSegment:(NSInteger)i];
-    NSStackView* tabRow = [NSStackView stackViewWithViews:@[caption, _groupControl]];
+    _customizeButton = [NSButton buttonWithTitle:@"Tuỳ chỉnh…" target:self action:@selector(customizePresets:)];
+    _customizeButton.bezelStyle = NSBezelStyleRounded;
+    _customizeButton.controlSize = NSControlSizeSmall;
+    _customizeButton.font = [NSFont systemFontOfSize:11];
+    _customizeButton.translatesAutoresizingMaskIntoConstraints = NO;
+    VOKSetButtonSymbol(_customizeButton, @"slider.horizontal.3", 11);
+    _customizeButton.toolTip = VOKTooltip(@"Tạo kiểu chuyển đổi của riêng bạn và sắp xếp thẻ Yêu thích. Muốn ghim một kiểu có sẵn, bấm chuột phải vào nút của nó.");
+    NSStackView* tabRow = [NSStackView stackViewWithViews:@[caption, _groupControl, _customizeButton]];
     tabRow.orientation = NSUserInterfaceLayoutOrientationHorizontal;
     tabRow.alignment = NSLayoutAttributeCenterY;
     tabRow.spacing = 8;
+    caption.hidden = tabRow.fittingSize.width > width;          //with the tab "Yêu thích" there is no room for it; the tabs say what they are
 
-    NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
-    for (AIPreset* preset in [AIPresets all]) {
-        NSButton* button = [NSButton buttonWithTitle:preset.title target:self action:@selector(presetPressed:)];
-        button.bezelStyle = NSBezelStyleRounded;
-        button.controlSize = NSControlSizeSmall;
-        button.font = [NSFont systemFontOfSize:11];
-        [button setButtonType:NSButtonTypePushOnPushOff];
-        button.identifier = preset.identifier;
-        button.toolTip = VOKTooltip(preset.summary);
-        button.translatesAutoresizingMaskIntoConstraints = NO;
-        [button setAccessibilityLabel:[@"Chuyển đổi: " stringByAppendingString:preset.title]];
-        [button setAccessibilityHelp:preset.summary];
-        [buttons addObject:button];
-    }
-    _presetButtons = buttons;
-
-    //The width a view takes in a row is its intrinsic one (that of its alignment rect: the bezel and the shadow of a rounded button stand
-    //outside it, and a stack view does not count them)
-    CGFloat (^widthInRow)(NSView*) = ^CGFloat(NSView* view) { return ceil(view.intrinsicContentSize.width); };
-    NSMutableArray<NSStackView*>* stacks = [NSMutableArray array];
     NSArray<AIPreset*>* all = [AIPresets all];
+    _presetButtons = [self buttonsForPresets:all];
+    _favoriteButtons = [self buttonsForPresets:favorites];
+
+    NSMutableArray<NSStackView*>* stacks = [NSMutableArray array];
     for (AIPresetGroup* group in groups) {
-        NSMutableArray<NSStackView*>* rows = [NSMutableArray array];
-        NSMutableArray<NSView*>* line = [NSMutableArray array];
-        CGFloat used = -gap;
-        for (NSUInteger i = 0; i < buttons.count; i++) {
-            if (![all[i].group isEqualToString:group.identifier])
-                continue;
-            CGFloat need = widthInRow(buttons[i]);
-            if (line.count > 0 && used + gap + need > width) {
-                [rows addObject:[NSStackView stackViewWithViews:line]];
-                line = [NSMutableArray array];
-                used = -gap;
-            }
-            [line addObject:buttons[i]];
-            used += gap + need;
-        }
-        if (line.count > 0)
-            [rows addObject:[NSStackView stackViewWithViews:line]];
-        for (NSStackView* row in rows) {
-            row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-            row.alignment = NSLayoutAttributeCenterY;
-            row.spacing = gap;
-        }
-        NSStackView* stack = [NSStackView stackViewWithViews:rows];
-        stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-        stack.alignment = NSLayoutAttributeLeading;
-        stack.spacing = 4;
+        NSArray<NSButton*>* buttons = _favoriteButtons;
+        if (![group.identifier isEqualToString:VOKFavoritePresetGroup])
+            buttons = [_presetButtons objectsAtIndexes:[all indexesOfObjectsPassingTest:^BOOL(AIPreset* preset, NSUInteger i, BOOL* stop) {
+                return [preset.group isEqualToString:group.identifier];
+            }]];
+        NSStackView* stack = [self rowsOfButtons:buttons width:width];
         stack.hidden = stacks.count != 0;                       //the first tab is the one shown
         [stacks addObject:stack];
     }
@@ -592,6 +579,96 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     strip.alignment = NSLayoutAttributeLeading;
     strip.spacing = 4;
     return strip;
+}
+
+-(NSArray<NSButton*>*)buttonsForPresets:(NSArray<AIPreset*>*)presets {
+    const CGFloat widest = 220;                                 //a title of the user can be long: it is cut, and the tooltip has it whole
+    NSMutableArray<NSButton*>* buttons = [NSMutableArray array];
+    for (AIPreset* preset in presets) {
+        NSButton* button = [NSButton buttonWithTitle:preset.title target:self action:@selector(presetPressed:)];
+        button.bezelStyle = NSBezelStyleRounded;
+        button.controlSize = NSControlSizeSmall;
+        button.font = [NSFont systemFontOfSize:11];
+        [button setButtonType:NSButtonTypePushOnPushOff];
+        button.identifier = preset.identifier;
+        button.toolTip = VOKTooltip(preset.summary.length > 0 ? preset.summary : preset.title);
+        button.translatesAutoresizingMaskIntoConstraints = NO;
+        [button setAccessibilityLabel:[@"Chuyển đổi: " stringByAppendingString:preset.title]];
+        [button setAccessibilityHelp:preset.summary];
+        button.menu = [self menuForPreset:preset];
+        if (button.intrinsicContentSize.width > widest) {
+            button.lineBreakMode = NSLineBreakByTruncatingTail;
+            button.toolTip = VOKTooltip(preset.summary.length > 0 ? [NSString stringWithFormat:@"%@\n%@", preset.title, preset.summary] : preset.title);
+            [button.widthAnchor constraintEqualToConstant:widest].active = YES;
+        }
+        [buttons addObject:button];
+    }
+    return buttons;
+}
+
+//The right button of the mouse on a conversion: pin it in "Yêu thích", or take it out
+-(NSMenu*)menuForPreset:(AIPreset*)preset {
+    BOOL pinned = [self.presetStore isPinned:preset.identifier];
+    BOOL possible = pinned || self.presetStore.canPinMore;
+    NSMenu* menu = [[NSMenu alloc] init];
+    menu.autoenablesItems = NO;
+    NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:pinned ? @"Bỏ ghim" : (possible ? @"Ghim vào Yêu thích" : @"Ghim vào Yêu thích (đã đủ 10 kiểu)")
+                                                  action:@selector(togglePin:) keyEquivalent:@""];
+    item.target = self;
+    item.representedObject = preset.identifier;
+    item.enabled = possible;
+    [menu addItem:item];
+    return menu;
+}
+
+//Buttons in rows that break where the width ends
+-(NSStackView*)rowsOfButtons:(NSArray<NSButton*>*)buttons width:(CGFloat)width {
+    const CGFloat gap = 6;
+    //The width a view takes in a row is its intrinsic one (that of its alignment rect: the bezel and the shadow of a rounded button stand
+    //outside it, and a stack view does not count them)
+    CGFloat (^widthInRow)(NSView*) = ^CGFloat(NSView* view) { return MIN(ceil(view.intrinsicContentSize.width), ceil(view.fittingSize.width)); };
+    NSMutableArray<NSStackView*>* rows = [NSMutableArray array];
+    NSMutableArray<NSView*>* line = [NSMutableArray array];
+    CGFloat used = -gap;
+    for (NSButton* button in buttons) {
+        CGFloat need = widthInRow(button);
+        if (line.count > 0 && used + gap + need > width) {
+            [rows addObject:[NSStackView stackViewWithViews:line]];
+            line = [NSMutableArray array];
+            used = -gap;
+        }
+        [line addObject:button];
+        used += gap + need;
+    }
+    if (line.count > 0)
+        [rows addObject:[NSStackView stackViewWithViews:line]];
+    for (NSStackView* row in rows) {
+        row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        row.alignment = NSLayoutAttributeCenterY;
+        row.spacing = gap;
+    }
+    NSStackView* stack = [NSStackView stackViewWithViews:rows];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 4;
+    return stack;
+}
+
+//The user pinned, wrote, changed or deleted something: the strip is made again in its place, on the tab that was open
+-(void)rebuildPresetStrip {
+    NSString* open = self.selectedPresetGroup;
+    NSUInteger place = [_stack.arrangedSubviews indexOfObject:_presetStrip];
+    [_presetStrip removeFromSuperview];
+    _presetStrip = [self buildPresetStripWithWidth:kWidth - 2 * kInset];
+    [_stack insertArrangedSubview:_presetStrip atIndex:place];
+    [_presetStrip.widthAnchor constraintEqualToConstant:kWidth - 2 * kInset].active = YES;
+    //what "Tạo lại" asks again is the conversion as it is now; one that was deleted applies no more
+    if (_activePreset != nil)
+        _activePreset = [self.presetStore presetWithIdentifier:_activePreset.identifier];
+    [self selectPresetGroupWithIdentifier:open];
+    [self updatePresetButtons];
+    [self resizeToFit];
+    [_panel recalculateKeyViewLoop];
 }
 
 //A message that wraps changes the height of the window: it grows or shrinks downwards, the top stays where it is
@@ -728,6 +805,8 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     sHasKeyboard = NO;
     if (sBoundary != nil)
         sBoundary();
+    if (_presetManager != nil)
+        return;                         //the keyboard went to the sheet of this window
     //Nothing to lose: the window goes away when the user clicks elsewhere. With something written or an answer on the way it
     //stays, so that the answer can be read and copied from another application.
     BOOL somethingToKeep = _state != AIAssistantStateIdle || [_input.string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length > 0;
@@ -1324,10 +1403,8 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 -(void)updatePresetButtons {
     BOOL hasText = [_input.string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length > 0;
     BOOL generating = _state == AIAssistantStateGenerating;
-    NSArray<AIPreset*>* all = [AIPresets all];
-    for (NSUInteger i = 0; i < _presetButtons.count && i < all.count; i++) {
-        NSButton* button = _presetButtons[i];
-        BOOL chosen = _activePreset != nil && [_activePreset.identifier isEqualToString:all[i].identifier];
+    for (NSButton* button in [_presetButtons arrayByAddingObjectsFromArray:_favoriteButtons]) {
+        BOOL chosen = _activePreset != nil && [_activePreset.identifier isEqualToString:button.identifier];
         button.state = chosen ? NSControlStateValueOn : NSControlStateValueOff;
         button.bezelColor = chosen ? [NSColor controlAccentColor] : nil;
         button.enabled = hasText && !generating;
@@ -1338,10 +1415,37 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
     [self applyPresetWithIdentifier:sender.identifier];
 }
 
+-(void)togglePin:(NSMenuItem*)sender {
+    [self togglePinOfPresetWithIdentifier:sender.representedObject];
+}
+
+-(void)togglePinOfPresetWithIdentifier:(NSString*)identifier {
+    [self buildIfNeeded];
+    BOOL wasPinned = [self.presetStore isPinned:identifier];
+    if (!(wasPinned ? [self.presetStore unpin:identifier] : [self.presetStore pin:identifier]))
+        return;
+    [self rebuildPresetStrip];
+    if (_state != AIAssistantStateGenerating)                  //the line is for the progress then
+        [self showMessage:[NSString stringWithFormat:wasPinned ? @"Đã bỏ ghim “%@”." : @"Đã ghim “%@” vào thẻ Yêu thích.",
+                           [self.presetStore presetWithIdentifier:identifier].title] error:NO];
+}
+
+-(void)customizePresets:(id)sender {
+    if (_presetManager != nil)
+        return;
+    _presetManager = [[AIPresetManager alloc] initWithStore:self.presetStore];
+    if (self.offscreenForTesting)
+        _presetManager.window.alphaValue = 0;                 //a sheet may be moved on to the screen: a test must not show it
+    [_presetManager beginForWindow:_panel completion:^{
+        self->_presetManager = nil;
+        [self rebuildPresetStrip];
+        [self->_panel makeFirstResponder:self->_input];
+    }];
+}
+
 -(NSString*)selectedPresetGroup {
-    NSArray<AIPresetGroup*>* groups = [AIPresets groups];
     NSInteger index = _groupControl.selectedSegment;
-    return index >= 0 && index < (NSInteger)groups.count ? groups[(NSUInteger)index].identifier : nil;
+    return index >= 0 && index < (NSInteger)_groups.count ? _groups[(NSUInteger)index].identifier : nil;
 }
 
 //Only the rows of the selected tab are shown; the window grows or shrinks to fit them
@@ -1358,9 +1462,8 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 
 -(void)selectPresetGroupWithIdentifier:(NSString*)identifier {
     [self buildIfNeeded];
-    NSArray<AIPresetGroup*>* groups = [AIPresets groups];
-    for (NSUInteger i = 0; i < groups.count; i++)
-        if ([groups[i].identifier isEqualToString:identifier])
+    for (NSUInteger i = 0; i < _groups.count; i++)
+        if ([_groups[i].identifier isEqualToString:identifier])
             [self showPresetGroupAtIndex:(NSInteger)i];
 }
 
@@ -1411,7 +1514,7 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
 }
 
 -(void)applyPresetWithIdentifier:(NSString*)identifier {
-    AIPreset* preset = [AIPresets presetWithIdentifier:identifier];
+    AIPreset* preset = [self.presetStore presetWithIdentifier:identifier];
     BOOL hasText = [_input.string stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].length > 0;
     if (preset == nil || _state == AIAssistantStateGenerating)
         return;
@@ -1420,7 +1523,9 @@ static NSView* TextArea(CGFloat height, NSTextField* placeholder, NSTextView** t
         return;
     }
     _activePreset = preset;
-    [self selectPresetGroupWithIdentifier:preset.group];      //the button that is lit must be in view
+    //the button that is lit must be in view: a pinned one has a button in "Yêu thích" too, where it may have been clicked
+    if (![self.selectedPresetGroup isEqualToString:VOKFavoritePresetGroup] || ![[_favoriteButtons valueForKey:@"identifier"] containsObject:identifier])
+        [self selectPresetGroupWithIdentifier:preset.group];
     [self updatePresetButtons];
     [self ask];
 }

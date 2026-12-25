@@ -33,9 +33,12 @@
 #import "SuggestionPanel.h"
 #import "WordRestore.h"
 #import "VOKUI.h"
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 extern AppDelegate* appDelegate;
 extern void OnSpellCheckingChanged(void);
+extern NSArray<NSDictionary*>* RememberedApps(void);
+extern void SetRememberedApp(NSString* bundleId, int value);
 
 @interface SettingsWindowController () <NSTextFieldDelegate, NSComboBoxDelegate>
 @end
@@ -149,6 +152,7 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
 //Remembers which tab was open. The tab view controller is the delegate of its own tab view, so this is
 //done by overriding its method, not by setting a delegate.
 @interface SettingsTabs : NSTabViewController
+@property (nonatomic, copy) dispatch_block_t onTabChanged;
 @end
 
 //The app has no main menu, so ⌘W would do nothing: the settings window handles it (and Esc) itself, like System Settings.
@@ -170,6 +174,8 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
 -(void)tabView:(NSTabView*)tabView didSelectTabViewItem:(NSTabViewItem*)tabViewItem {
     [super tabView:tabView didSelectTabViewItem:tabViewItem];
     [[NSUserDefaults standardUserDefaults] setInteger:[tabView indexOfTabViewItem:tabViewItem] forKey:kSelectedTabKey];
+    if (self.onTabChanged)
+        self.onTabChanged();
 }
 @end
 
@@ -177,6 +183,8 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
     SettingsTabs* _tabs;
     NSStackView* _suggestionAppsSection;
     NSTextField* _suggestionTransparencyValue, *_suggestionHoverTransparencyValue;
+    SuggestionPanel* _suggestionPreviewPanel;
+    NSTimer* _suggestionPreviewTimer;
     NSSlider* _suggestionHoverTransparencySlider;
     NSMutableArray<SettingsToggle*>* _toggles;
 
@@ -248,6 +256,8 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
         
         _tabs = [[SettingsTabs alloc] init];
         _tabs.tabStyle = NSTabViewControllerTabStyleToolbar;
+        __weak SettingsWindowController* weakSelf = self;
+        _tabs.onTabChanged = ^{ [weakSelf hideSuggestionPreview]; };
         [self addPage:@"Bộ gõ" symbol:@"keyboard" sections:@[[self sectionTyping], [self sectionSpelling]]];
         [self addPage:@"Gõ tắt" symbol:@"text.badge.plus" sections:@[[self sectionMacro], [self sectionConvertShortcut], [self sectionQuickTyping]]];
         [self addPage:@"Gợi ý" symbol:@"text.cursor" sections:@[[self sectionSuggestion], [self sectionSuggestionApps], [self sectionCaseBar], [self sectionDictionary]]];
@@ -290,10 +300,12 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
 
 -(void)windowDidResignKey:(NSNotification*)notification {
     [self stopAILocalTimer];
+    [self hideSuggestionPreview];
 }
 
 -(void)windowWillClose:(NSNotification*)notification {
     [self stopAILocalTimer];
+    [self hideSuggestionPreview];
 }
 
 #pragma mark - Pages
@@ -717,6 +729,29 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
     return [self rowWithTitle:title detail:detail control:controls indent:0];
 }
 
+-(void)showSuggestionPreviewNearSlider:(NSSlider*)slider hoverAlpha:(BOOL)hoverAlpha {
+    if (slider.window == nil)
+        return;
+    if (_suggestionPreviewPanel == nil)
+        _suggestionPreviewPanel = [[SuggestionPanel alloc] init];
+    _suggestionPreviewPanel.firstWordUsesTab = (vSuggestTabAccepts != 0);
+    [_suggestionPreviewPanel setWords:@[@"tiếng Việt", @"VOpenKey", @"gõ nhanh"]];
+    NSRect sliderInWindow = [slider convertRect:slider.bounds toView:nil];
+    NSRect anchor = [slider.window convertRectToScreen:sliderInWindow];
+    [_suggestionPreviewPanel showPreviewBelowRect:anchor hoverAlpha:hoverAlpha];
+    [_suggestionPreviewTimer invalidate];
+    __weak SettingsWindowController* weakSelf = self;
+    _suggestionPreviewTimer = [NSTimer scheduledTimerWithTimeInterval:1.5 repeats:NO block:^(NSTimer* timer) {
+        [weakSelf hideSuggestionPreview];
+    }];
+}
+
+-(void)hideSuggestionPreview {
+    [_suggestionPreviewTimer invalidate];
+    _suggestionPreviewTimer = nil;
+    [_suggestionPreviewPanel orderOut:nil];
+}
+
 -(void)changeSuggestionTransparency:(NSSlider*)sender {
     [SuggestionPanel setTransparencyPercent:(NSInteger)lround(sender.doubleValue)];
     sender.integerValue = SuggestionPanel.transparencyPercent;
@@ -725,12 +760,14 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
     _suggestionHoverTransparencySlider.integerValue = SuggestionPanel.hoverTransparencyPercent;
     _suggestionHoverTransparencyValue.stringValue = [NSString stringWithFormat:@"%ld%%", (long)SuggestionPanel.hoverTransparencyPercent];
     _suggestionHoverTransparencyValue.accessibilityValue = _suggestionHoverTransparencyValue.stringValue;
+    [self showSuggestionPreviewNearSlider:sender hoverAlpha:NO];
 }
 
 -(void)changeSuggestionHoverTransparency:(NSSlider*)sender {
     [SuggestionPanel setHoverTransparencyPercent:(NSInteger)lround(sender.doubleValue)];
     sender.integerValue = SuggestionPanel.hoverTransparencyPercent;
     _suggestionHoverTransparencyValue.stringValue = [NSString stringWithFormat:@"%ld%%", (long)sender.integerValue];
+    [self showSuggestionPreviewNearSlider:sender hoverAlpha:YES];
 }
 
 -(NSView*)sectionSuggestionApps {
@@ -1847,6 +1884,14 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
                                       button:[NSButton buttonWithTitle:[NSString stringWithFormat:@"Giới thiệu %@", VOK_APP_NAME] target:self action:@selector(openAbout:)]]];
     [rows addObject:[self buttonRowWithTitle:@"Ủng hộ" detail:[NSString stringWithFormat:@"Góp sức để %@ tiếp tục phát triển: chuyển khoản VietQR hoặc PayPal.", VOK_APP_NAME]
                                       button:[NSButton buttonWithTitle:@"Ủng hộ…" target:self action:@selector(openDonate:)]]];
+    NSButton* exportBtn = [NSButton buttonWithTitle:@"Xuất cấu hình…" target:self action:@selector(exportConfig:)];
+    NSButton* importBtn = [NSButton buttonWithTitle:@"Nhập cấu hình…" target:self action:@selector(importConfig:)];
+    NSStackView* backupButtons = [NSStackView stackViewWithViews:@[exportBtn, importBtn]];
+    backupButtons.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+    backupButtons.spacing = kHeadingSpacing;
+    [rows addObject:[self rowWithTitle:@"Sao lưu & khôi phục cấu hình"
+                                detail:@"Xuất hoặc nhập tùy chọn bộ gõ, phím tắt, ứng dụng và AI (không gồm API key)."
+                               control:backupButtons indent:0]];
     [rows addObject:[self buttonRowWithTitle:@"Khôi phục mặc định" detail:@"Đưa mọi tùy chọn về như lúc mới cài."
                                       button:[NSButton buttonWithTitle:@"Khôi phục…" target:self action:@selector(resetToDefaults:)]]];
     return [self sectionWithTitle:@"Về VOpenKey AI" rows:rows];
@@ -2009,6 +2054,322 @@ static NSString* const kSelectedTabKey = @"SettingsSelectedTab";
 
 -(void)openDonate:(id)sender {
     [appDelegate onDonateSelected];
+}
+
+-(NSDictionary*)buildExportConfigDictionary {
+    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    NSDictionary* typing = @{
+        @"InputMethod": @([d integerForKey:@"InputMethod"]),
+        @"InputType": @([d integerForKey:@"InputType"]),
+        @"CodeTable": @([d integerForKey:@"CodeTable"]),
+        @"FreeMark": @([d integerForKey:@"FreeMark"]),
+        @"Spelling": @([d integerForKey:@"Spelling"]),
+        @"ModernOrthography": @([d integerForKey:@"ModernOrthography"]),
+        @"QuickTelex": @([d integerForKey:@"QuickTelex"]),
+        @"RestoreIfInvalidWord": @([d integerForKey:@"RestoreIfInvalidWord"]),
+        @"FixRecommendBrowser": @([d integerForKey:@"FixRecommendBrowser"]),
+        @"UseMacro": @([d integerForKey:@"UseMacro"]),
+        @"UseMacroInEnglishMode": @([d integerForKey:@"UseMacroInEnglishMode"]),
+        @"SendKeyStepByStep": @([d integerForKey:@"SendKeyStepByStep"]),
+        @"UseSmartSwitchKey": @([d integerForKey:@"UseSmartSwitchKey"]),
+        @"UpperCaseFirstChar": @([d integerForKey:@"UpperCaseFirstChar"]),
+        @"vTempOffSpelling": @([d integerForKey:@"vTempOffSpelling"]),
+        @"vAllowConsonantZFWJ": @([d integerForKey:@"vAllowConsonantZFWJ"]),
+        @"vQuickStartConsonant": @([d integerForKey:@"vQuickStartConsonant"]),
+        @"vQuickEndConsonant": @([d integerForKey:@"vQuickEndConsonant"]),
+        @"vRememberCode": @([d integerForKey:@"vRememberCode"]),
+        @"vOtherLanguage": @([d integerForKey:@"vOtherLanguage"]),
+        @"vTempOffOpenKey": @([d integerForKey:@"vTempOffOpenKey"]),
+        @"vAutoCapsMacro": @([d integerForKey:@"vAutoCapsMacro"]),
+    };
+
+    NSDictionary* shortcuts = @{
+        @"platform": @"macos",
+        @"SwitchKeyStatus": @(vSwitchKeyStatus),
+        @"ConvertToolHotKey": @(convertToolHotKey),
+        @"SnippetHotKey": @(vSnippetHotKey),
+        @"RestoreHotKey": @(vRestoreHotKey),
+        @"AIHotKey": @(vAIHotKey),
+        @"CaseBarHotKey": @(vCaseBarHotKey),
+        @"DictionaryHotKey": @(vDictionaryHotKey),
+    };
+
+    NSDictionary* suggestions = @{
+        @"SuggestionEnabled": @([d integerForKey:@"SuggestionEnabled"]),
+        @"SuggestionNextWord": @([d integerForKey:@"SuggestionNextWord"]),
+        @"SuggestionLearn": @([d integerForKey:@"SuggestionLearn"]),
+        @"SuggestionCompounds": @([d integerForKey:@"SuggestionCompounds"]),
+        @"SuggestionTab": @([d integerForKey:@"SuggestionTab"]),
+        @"MacroConfirm": @([d integerForKey:@"MacroConfirm"]),
+        @"SnippetsEnabled": @([d integerForKey:@"SnippetsEnabled"]),
+        @"CaseBarAuto": @([d integerForKey:@"CaseBarAuto"]),
+        @"SuggestionTransparencyPercent": @(SuggestionPanel.transparencyPercent),
+        @"SuggestionHoverTransparencyPercent": @(SuggestionPanel.hoverTransparencyPercent),
+        @"SuggestionAppExclusionsEnabled": @([SuggestionController appExclusionsEnabled]),
+        @"SuggestionExcludedApps": [SuggestionController excludedApps] ?: @[],
+    };
+
+    // Non-sensitive AI settings only — NEVER read or export API keys from Keychain.
+    NSMutableDictionary* aiProviders = [NSMutableDictionary dictionary];
+    for (AIProvider* p in [AIProvider allProviders]) {
+        NSMutableDictionary* item = [NSMutableDictionary dictionary];
+        NSString* url = [AISettings baseURLForProvider:p];
+        NSString* model = [AISettings modelForProvider:p];
+        NSString* effort = [AISettings effortForProvider:p];
+        if (url.length > 0) item[@"baseURL"] = url;
+        if (model.length > 0) item[@"model"] = model;
+        if (effort.length > 0) item[@"effort"] = effort;
+        aiProviders[p.identifier] = item;
+    }
+    NSDictionary* ai = @{
+        @"enabled": @(vAIEnabled),
+        @"copySelection": @(vAICopySelection),
+        @"provider": AISettings.providerIdentifier ?: @"",
+        @"providers": aiProviders,
+    };
+
+    return @{
+        @"schemaVersion": @1,
+        @"platform": @"macos",
+        @"typing": typing,
+        @"shortcuts": shortcuts,
+        @"suggestions": suggestions,
+        @"rememberedApps": RememberedApps() ?: @[],
+        @"ai": ai,
+    };
+}
+
+-(void)exportConfig:(id)sender {
+    NSSavePanel* panel = [NSSavePanel savePanel];
+    panel.title = @"Xuất cấu hình VOpenKey AI";
+    panel.message = @"Lưu toàn bộ tùy chọn bộ gõ, phím tắt, ứng dụng và cấu hình AI ra file JSON.\nLưu ý: API key trong Keychain sẽ KHÔNG được xuất để đảm bảo an toàn.";
+    panel.nameFieldStringValue = @"vopenkey-settings.json";
+    panel.allowedContentTypes = @[UTTypeJSON];
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+        if (result != NSModalResponseOK || panel.URL == nil)
+            return;
+        NSDictionary* payload = [self buildExportConfigDictionary];
+        NSError* error = nil;
+        NSData* data = [NSJSONSerialization dataWithJSONObject:payload
+                                                       options:NSJSONWritingPrettyPrinted | NSJSONWritingSortedKeys
+                                                         error:&error];
+        if (data == nil || ![data writeToURL:panel.URL options:NSDataWritingAtomic error:&error]) {
+            NSAlert* errAlert = [[NSAlert alloc] init];
+            errAlert.alertStyle = NSAlertStyleWarning;
+            errAlert.messageText = @"Không xuất được cấu hình";
+            errAlert.informativeText = error.localizedDescription ?: @"Không thể ghi tệp tại vị trí đã chọn.";
+            [errAlert beginSheetModalForWindow:self.window completionHandler:nil];
+            return;
+        }
+        NSAlert* okAlert = [[NSAlert alloc] init];
+        okAlert.messageText = @"Đã xuất cấu hình thành công";
+        okAlert.informativeText = [NSString stringWithFormat:@"Đã lưu vào %@.\nCác API key trong Keychain không được xuất trong tệp này.", panel.URL.lastPathComponent];
+        [okAlert beginSheetModalForWindow:self.window completionHandler:nil];
+    }];
+}
+
+-(void)importConfig:(id)sender {
+    NSOpenPanel* panel = [NSOpenPanel openPanel];
+    panel.title = @"Nhập cấu hình VOpenKey AI";
+    panel.message = @"Chọn tệp vopenkey-settings.json để khôi phục cấu hình. API key hiện tại trong Keychain sẽ được giữ nguyên.";
+    panel.allowedContentTypes = @[UTTypeJSON];
+    panel.allowsMultipleSelection = NO;
+    [panel beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse result) {
+        if (result != NSModalResponseOK || panel.URL == nil)
+            return;
+        NSError* error = nil;
+        NSData* data = [NSData dataWithContentsOfURL:panel.URL options:0 error:&error];
+        id parsed = data != nil ? [NSJSONSerialization JSONObjectWithData:data options:0 error:&error] : nil;
+        if (![parsed isKindOfClass:[NSDictionary class]]) {
+            NSAlert* errAlert = [[NSAlert alloc] init];
+            errAlert.alertStyle = NSAlertStyleWarning;
+            errAlert.messageText = @"Tệp cấu hình không hợp lệ";
+            errAlert.informativeText = @"Không đọc được dữ liệu JSON. Cấu hình hiện tại không thay đổi.";
+            [errAlert beginSheetModalForWindow:self.window completionHandler:nil];
+            return;
+        }
+        NSDictionary* root = (NSDictionary*)parsed;
+        NSNumber* schema = [root[@"schemaVersion"] isKindOfClass:[NSNumber class]] ? root[@"schemaVersion"] : nil;
+        if (schema == nil || schema.integerValue != 1) {
+            NSAlert* errAlert = [[NSAlert alloc] init];
+            errAlert.alertStyle = NSAlertStyleWarning;
+            errAlert.messageText = @"Phiên bản tệp cấu hình không được hỗ trợ";
+            errAlert.informativeText = @"Tệp này thiếu trường schemaVersion = 1 hoặc không phải tệp sao lưu của VOpenKey AI. Cấu hình hiện tại không thay đổi.";
+            [errAlert beginSheetModalForWindow:self.window completionHandler:nil];
+            return;
+        }
+
+        NSMutableArray<NSString*>* sections = [NSMutableArray array];
+        if ([root[@"typing"] isKindOfClass:[NSDictionary class]]) [sections addObject:@"• Tùy chọn bộ gõ & chính tả"];
+        if ([root[@"shortcuts"] isKindOfClass:[NSDictionary class]]) {
+            NSString* plat = [root[@"shortcuts"][@"platform"] isKindOfClass:[NSString class]] ? root[@"shortcuts"][@"platform"] : @"";
+            if ([plat isEqualToString:@"macos"])
+                [sections addObject:@"• Phím tắt toàn cục"];
+            else
+                [sections addObject:@"• Phím tắt (khác hệ điều hành — sẽ giữ nguyên phím tắt hiện tại)"];
+        }
+        if ([root[@"suggestions"] isKindOfClass:[NSDictionary class]]) [sections addObject:@"• Thanh gợi ý, độ trong suốt & danh sách tự tắt"];
+        if ([root[@"rememberedApps"] isKindOfClass:[NSArray class]]) [sections addObject:@"• Danh sách ứng dụng đã ghi nhớ (Smart Switch Key)"];
+        if ([root[@"ai"] isKindOfClass:[NSDictionary class]]) [sections addObject:@"• Tùy chọn AI (không gồm API key)"];
+
+        if (sections.count == 0) {
+            NSAlert* errAlert = [[NSAlert alloc] init];
+            errAlert.alertStyle = NSAlertStyleWarning;
+            errAlert.messageText = @"Tệp cấu hình không có mục nào để nhập";
+            errAlert.informativeText = @"Cấu hình hiện tại không thay đổi.";
+            [errAlert beginSheetModalForWindow:self.window completionHandler:nil];
+            return;
+        }
+
+        NSAlert* confirm = [[NSAlert alloc] init];
+        confirm.alertStyle = NSAlertStyleWarning;
+        confirm.messageText = @"Áp dụng cấu hình từ tệp sao lưu?";
+        confirm.informativeText = [NSString stringWithFormat:@"Các nhóm sau sẽ được ghi đè:\n%@\n\nAPI key trong Keychain, danh sách gõ tắt và snippet sẽ được giữ nguyên.",
+                                   [sections componentsJoinedByString:@"\n"]];
+        [confirm addButtonWithTitle:@"Hủy"];
+        [confirm addButtonWithTitle:@"Nhập cấu hình"];
+        [confirm beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse confirmResp) {
+            if (confirmResp != NSAlertSecondButtonReturn)
+                return;
+            NSArray<NSString*>* warnings = [self applyImportedConfigDictionary:root];
+            [appDelegate fillData];
+            [SuggestionController reloadSettings];
+            [AISettings start];
+            [self reload];
+            [self reloadSuggestionApps];
+
+            NSAlert* done = [[NSAlert alloc] init];
+            done.messageText = @"Đã khôi phục cấu hình";
+            done.informativeText = warnings.count > 0
+                ? [@"Cấu hình đã được áp dụng ngay.\n\nLưu ý:\n" stringByAppendingString:[warnings componentsJoinedByString:@"\n"]]
+                : @"Toàn bộ cấu hình đã được áp dụng ngay.";
+            [done beginSheetModalForWindow:self.window completionHandler:nil];
+        }];
+    }];
+}
+
+-(NSArray<NSString*>*)applyImportedConfigDictionary:(NSDictionary*)root {
+    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    NSMutableArray<NSString*>* warnings = [NSMutableArray array];
+
+    NSDictionary* typing = [root[@"typing"] isKindOfClass:[NSDictionary class]] ? root[@"typing"] : nil;
+    if (typing != nil) {
+        NSArray<NSString*>* intKeys = @[
+            @"InputMethod", @"InputType", @"CodeTable", @"FreeMark", @"Spelling",
+            @"ModernOrthography", @"QuickTelex", @"RestoreIfInvalidWord", @"FixRecommendBrowser",
+            @"UseMacro", @"UseMacroInEnglishMode", @"SendKeyStepByStep", @"UseSmartSwitchKey",
+            @"UpperCaseFirstChar", @"vTempOffSpelling", @"vAllowConsonantZFWJ",
+            @"vQuickStartConsonant", @"vQuickEndConsonant", @"vRememberCode",
+            @"vOtherLanguage", @"vTempOffOpenKey", @"vAutoCapsMacro"
+        ];
+        for (NSString* key in intKeys) {
+            if ([typing[key] isKindOfClass:[NSNumber class]])
+                [d setInteger:[typing[key] integerValue] forKey:key];
+        }
+    }
+
+    NSDictionary* shortcuts = [root[@"shortcuts"] isKindOfClass:[NSDictionary class]] ? root[@"shortcuts"] : nil;
+    if (shortcuts != nil) {
+        NSString* plat = [shortcuts[@"platform"] isKindOfClass:[NSString class]] ? shortcuts[@"platform"] : @"";
+        if (![plat isEqualToString:@"macos"]) {
+            [warnings addObject:@"• Phím tắt từ hệ điều hành khác đã được bỏ qua để giữ nguyên phím tắt macOS."];
+        } else {
+            NSMutableSet<NSNumber*>* seen = [NSMutableSet set];
+            NSArray<NSDictionary*>* specs = @[
+                @{@"json": @"SwitchKeyStatus", @"def": @"SwitchKeyStatus", @"name": @"Đổi ngôn ngữ"},
+                @{@"json": @"ConvertToolHotKey", @"def": @"convertToolHotKey", @"name": @"Chuyển mã nhanh"},
+                @{@"json": @"SnippetHotKey", @"def": @"SnippetHotKey", @"name": @"Mở Snippet"},
+                @{@"json": @"RestoreHotKey", @"def": @"RestoreHotKey", @"name": @"Khôi phục từ"},
+                @{@"json": @"AIHotKey", @"def": @"AIHotKey", @"name": @"Trợ lý AI"},
+                @{@"json": @"CaseBarHotKey", @"def": @"CaseBarHotKey", @"name": @"Đổi chữ hoa thường"},
+                @{@"json": @"DictionaryHotKey", @"def": @"DictionaryHotKey", @"name": @"Tra từ điển"},
+            ];
+            for (NSDictionary* spec in specs) {
+                id raw = shortcuts[spec[@"json"]];
+                if (raw == nil) continue;
+                if (![raw isKindOfClass:[NSNumber class]]) {
+                    [warnings addObject:[NSString stringWithFormat:@"• Bỏ qua phím tắt \"%@\" vì giá trị không hợp lệ.", spec[@"name"]]];
+                    continue;
+                }
+                int val = [raw intValue];
+                if (val == 0) {
+                    [warnings addObject:[NSString stringWithFormat:@"• Bỏ qua phím tắt \"%@\" vì giá trị không hợp lệ.", spec[@"name"]]];
+                    continue;
+                }
+                if (val != VOK_SHORTCUT_NONE && [seen containsObject:@(val)]) {
+                    [warnings addObject:[NSString stringWithFormat:@"• Bỏ qua phím tắt \"%@\" vì bị trùng với phím tắt khác.", spec[@"name"]]];
+                    continue;
+                }
+                if (val != VOK_SHORTCUT_NONE)
+                    [seen addObject:@(val)];
+                if ([spec[@"json"] isEqualToString:@"DictionaryHotKey"])
+                    [DictionaryService saveHotKey:val];
+                else
+                    [d setInteger:val forKey:spec[@"def"]];
+            }
+        }
+    }
+
+    NSDictionary* suggestions = [root[@"suggestions"] isKindOfClass:[NSDictionary class]] ? root[@"suggestions"] : nil;
+    if (suggestions != nil) {
+        NSArray<NSString*>* sugKeys = @[
+            @"SuggestionEnabled", @"SuggestionNextWord", @"SuggestionLearn", @"SuggestionCompounds",
+            @"SuggestionTab", @"MacroConfirm", @"SnippetsEnabled", @"CaseBarAuto"
+        ];
+        for (NSString* key in sugKeys) {
+            if ([suggestions[key] isKindOfClass:[NSNumber class]])
+                [d setInteger:[suggestions[key] integerValue] forKey:key];
+        }
+        if ([suggestions[@"SuggestionTransparencyPercent"] isKindOfClass:[NSNumber class]])
+            [SuggestionPanel setTransparencyPercent:[suggestions[@"SuggestionTransparencyPercent"] integerValue]];
+        if ([suggestions[@"SuggestionHoverTransparencyPercent"] isKindOfClass:[NSNumber class]])
+            [SuggestionPanel setHoverTransparencyPercent:[suggestions[@"SuggestionHoverTransparencyPercent"] integerValue]];
+        if ([suggestions[@"SuggestionAppExclusionsEnabled"] isKindOfClass:[NSNumber class]])
+            [SuggestionController setAppExclusionsEnabled:[suggestions[@"SuggestionAppExclusionsEnabled"] boolValue]];
+        if ([suggestions[@"SuggestionExcludedApps"] isKindOfClass:[NSArray class]]) {
+            NSMutableArray<NSString*>* apps = [NSMutableArray array];
+            for (id item in suggestions[@"SuggestionExcludedApps"]) {
+                if ([item isKindOfClass:[NSString class]] && ((NSString*)item).length > 0)
+                    [apps addObject:item];
+            }
+            [SuggestionController setExcludedApps:apps];
+        }
+    }
+
+    NSArray* remembered = [root[@"rememberedApps"] isKindOfClass:[NSArray class]] ? root[@"rememberedApps"] : nil;
+    if (remembered != nil) {
+        for (id item in remembered) {
+            if (![item isKindOfClass:[NSDictionary class]]) continue;
+            NSString* appId = [item[@"id"] isKindOfClass:[NSString class]] ? item[@"id"] : nil;
+            NSNumber* val = [item[@"value"] isKindOfClass:[NSNumber class]] ? item[@"value"] : nil;
+            if (appId.length > 0 && val != nil)
+                SetRememberedApp(appId, val.intValue);
+        }
+    }
+
+    NSDictionary* ai = [root[@"ai"] isKindOfClass:[NSDictionary class]] ? root[@"ai"] : nil;
+    if (ai != nil) {
+        if ([ai[@"enabled"] isKindOfClass:[NSNumber class]])
+            [d setInteger:[ai[@"enabled"] integerValue] forKey:@"AIEnabled"];
+        if ([ai[@"copySelection"] isKindOfClass:[NSNumber class]])
+            [d setInteger:[ai[@"copySelection"] integerValue] forKey:@"AICopySelection"];
+        if ([ai[@"provider"] isKindOfClass:[NSString class]] && ((NSString*)ai[@"provider"]).length > 0)
+            AISettings.providerIdentifier = ai[@"provider"];
+        NSDictionary* providers = [ai[@"providers"] isKindOfClass:[NSDictionary class]] ? ai[@"providers"] : nil;
+        if (providers != nil) {
+            for (AIProvider* p in [AIProvider allProviders]) {
+                NSDictionary* cfg = [providers[p.identifier] isKindOfClass:[NSDictionary class]] ? providers[p.identifier] : nil;
+                if (cfg == nil) continue;
+                if ([cfg[@"baseURL"] isKindOfClass:[NSString class]])
+                    [AISettings setBaseURL:cfg[@"baseURL"] forProvider:p];
+                if ([cfg[@"model"] isKindOfClass:[NSString class]])
+                    [AISettings setModel:cfg[@"model"] forProvider:p];
+                if ([cfg[@"effort"] isKindOfClass:[NSString class]])
+                    [AISettings setEffort:cfg[@"effort"] forProvider:p];
+            }
+        }
+    }
+    return warnings;
 }
 
 -(void)resetToDefaults:(id)sender {

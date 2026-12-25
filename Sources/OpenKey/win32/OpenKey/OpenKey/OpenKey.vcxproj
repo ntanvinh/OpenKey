@@ -166,6 +166,7 @@
     <ClInclude Include="..\..\..\engine\AIProtocol.h" />
     <ClInclude Include="..\..\..\engine\MacroPresets.h" />
     <ClInclude Include="..\..\..\engine\AIPresets.h" />
+    <ClInclude Include="..\..\..\engine\AIUserPresets.h" />
     <ClInclude Include="..\..\..\engine\DonationInfo.h" />
     <ClInclude Include="..\..\..\engine\MiniJson.h" />
     <ClInclude Include="..\..\..\engine\SnippetSearch.h" />
@@ -193,6 +194,7 @@
     <ClInclude Include="FeatureTheme.h" />
     <ClInclude Include="FeatureWindows.h" />
     <ClInclude Include="FeaturesDialog.h" />
+    <ClInclude Include="AIPresetManager.h" />
     <ClInclude Include="SnippetEditor.h" />
     <ClInclude Include="SuggestionOptionsDialog.h" />
     <ClInclude Include="SnippetPalette.h" />
@@ -233,6 +235,7 @@
     <ClCompile Include="..\..\..\engine\AIProtocol.cpp" />
     <ClCompile Include="..\..\..\engine\MacroPresets.cpp" />
     <ClCompile Include="..\..\..\engine\AIPresets.cpp" />
+    <ClCompile Include="..\..\..\engine\AIUserPresets.cpp" />
     <ClCompile Include="..\..\..\engine\MiniJson.cpp" />
     <ClCompile Include="..\..\..\engine\SnippetSearch.cpp" />
     <ClCompile Include="..\..\..\engine\SnippetStore.cpp" />
@@ -258,6 +261,7 @@
     <ClCompile Include="FeatureStorage.cpp" />
     <ClCompile Include="FeatureWindows.cpp" />
     <ClCompile Include="FeaturesDialog.cpp" />
+    <ClCompile Include="AIPresetManager.cpp" />
     <ClCompile Include="SnippetEditor.cpp" />
     <ClCompile Include="SuggestionOptionsDialog.cpp" />
     <ClCompile Include="SnippetPalette.cpp" />

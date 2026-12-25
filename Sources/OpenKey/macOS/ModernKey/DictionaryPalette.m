@@ -200,6 +200,7 @@ static NSString* SafeDisplayText(NSString* s) {
 @interface VOKDictPanel : NSPanel
 @property (nonatomic, copy) void (^onCancelKey)(void);
 @property (nonatomic, copy) void (^onSpeakKey)(void);
+@property (nonatomic, copy) void (^onToggleFavoriteKey)(void);
 @property (nonatomic, copy) void (^onQuickSelectIndex)(NSInteger index);
 @end
 
@@ -209,13 +210,17 @@ static NSString* SafeDisplayText(NSString* s) {
 -(void)cancelOperation:(id)sender {
     if (self.onCancelKey) self.onCancelKey();
 }
-//⌘P reads the word aloud, ⌘1-⌘9 quick-selects a result row, also while the search field has focus
+//⌘P reads the word aloud, ⌘D toggles favorite, ⌘1-⌘9 quick-selects a result row, also while the search field has focus
 -(BOOL)performKeyEquivalent:(NSEvent*)event {
     NSEventModifierFlags flags = event.modifierFlags & NSEventModifierFlagDeviceIndependentFlagsMask &
                                  (NSEventModifierFlagCommand | NSEventModifierFlagShift | NSEventModifierFlagOption | NSEventModifierFlagControl);
     NSString* key = event.charactersIgnoringModifiers.lowercaseString;
     if (flags == NSEventModifierFlagCommand && [key isEqualToString:@"p"]) {
         if (self.onSpeakKey) self.onSpeakKey();
+        return YES;
+    }
+    if (flags == NSEventModifierFlagCommand && [key isEqualToString:@"d"]) {
+        if (self.onToggleFavoriteKey) self.onToggleFavoriteKey();
         return YES;
     }
     if (flags == NSEventModifierFlagCommand && key.length == 1) {
@@ -256,12 +261,17 @@ static NSString* SafeDisplayText(NSString* s) {
 
     // Lookup Split View Container
     NSView* _lookupContainer;
+    NSView* _emptyModeBar;
+    NSButton* _recentTabButton;
+    NSButton* _favoritesTabButton;
+    NSButton* _clearRecentButton;
     NSScrollView* _resultsScroll;
     NSTableView* _resultsTable;
     NSView* _columnSep;
     NSView* _rightPane;
     NSView* _defActionBar;
     NSTextField* _defSummaryLabel;
+    NSButton* _favoriteButton;
     NSButton* _speakButton;
     NSButton* _copyDefButton;
     NSScrollView* _defScroll;
@@ -303,6 +313,9 @@ static NSString* SafeDisplayText(NSString* s) {
     NSUInteger _searchGeneration;
     BOOL _closing;
     NSTimer* _copyResetTimer;
+    NSTimer* _historyRecordTimer;
+    BOOL _showingFavoritesTab;
+    NSString* _currentHeadword;
 }
 
 +(instancetype)shared {
@@ -351,6 +364,7 @@ static NSString* SafeDisplayText(NSString* s) {
 
 -(void)dealloc {
     [_copyResetTimer invalidate];
+    [_historyRecordTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -393,6 +407,7 @@ static NSString* SafeDisplayText(NSString* s) {
     __weak DictionaryPalette* weakSelf = self;
     _panel.onCancelKey = ^{ [weakSelf handleEscape]; };
     _panel.onSpeakKey = ^{ [weakSelf speakCurrentWord]; };
+    _panel.onToggleFavoriteKey = ^{ [weakSelf toggleFavoriteCurrentWord]; };
     _panel.onQuickSelectIndex = ^(NSInteger index) { [weakSelf selectHitAtIndex:index]; };
     [_panel setAccessibilityLabel:@"Từ điển VOpenKey AI"];
 
@@ -494,6 +509,29 @@ static NSString* SafeDisplayText(NSString* s) {
     _lookupContainer = [[NSView alloc] initWithFrame:NSZeroRect];
     [_veilView addSubview:_lookupContainer];
 
+    // Quick tabs shown at top of left column when search field is empty
+    _emptyModeBar = [[NSView alloc] initWithFrame:NSZeroRect];
+    _recentTabButton = [NSButton buttonWithTitle:@"Gần đây" target:self action:@selector(recentTabPressed:)];
+    _recentTabButton.bezelStyle = NSBezelStyleRecessed;
+    _recentTabButton.buttonType = NSButtonTypePushOnPushOff;
+    _recentTabButton.controlSize = NSControlSizeSmall;
+    _recentTabButton.state = NSControlStateValueOn;
+    [_emptyModeBar addSubview:_recentTabButton];
+
+    _favoritesTabButton = [NSButton buttonWithTitle:@"Đã lưu" target:self action:@selector(favoritesTabPressed:)];
+    _favoritesTabButton.bezelStyle = NSBezelStyleRecessed;
+    _favoritesTabButton.buttonType = NSButtonTypePushOnPushOff;
+    _favoritesTabButton.controlSize = NSControlSizeSmall;
+    [_emptyModeBar addSubview:_favoritesTabButton];
+
+    _clearRecentButton = [NSButton buttonWithTitle:@"Xóa lịch sử" target:self action:@selector(clearRecentPressed:)];
+    _clearRecentButton.bordered = NO;
+    _clearRecentButton.font = [NSFont systemFontOfSize:11 weight:NSFontWeightRegular];
+    _clearRecentButton.contentTintColor = SecondaryTextColor();
+    _clearRecentButton.toolTip = VOKTooltip(@"Xóa danh sách từ tra gần đây");
+    [_emptyModeBar addSubview:_clearRecentButton];
+    [_lookupContainer addSubview:_emptyModeBar];
+
     // Left results table
     _resultsScroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
     _resultsScroll.hasVerticalScroller = YES;
@@ -533,6 +571,15 @@ static NSString* SafeDisplayText(NSString* s) {
 
     _defSummaryLabel = DictLabel(@"", 11.5, NSFontWeightMedium, SecondaryTextColor());
     [_defActionBar addSubview:_defSummaryLabel];
+
+    //the bookmark star: toggles favorite for the current word (⌘D)
+    _favoriteButton = [NSButton buttonWithTitle:@"" target:self action:@selector(favoritePressed:)];
+    _favoriteButton.bezelStyle = NSBezelStyleRounded;
+    _favoriteButton.controlSize = NSControlSizeSmall;
+    VOKSetButtonSymbol(_favoriteButton, @"star", 12);
+    _favoriteButton.toolTip = VOKTooltip(@"Đánh dấu từ yêu thích (⌘D)");
+    [_favoriteButton setAccessibilityLabel:@"Đánh dấu từ yêu thích"];
+    [_defActionBar addSubview:_favoriteButton];
 
     //the speaker: shown only for an English word (see displayHitAtRow:), next to the copy button as in the Dictionary app of the Mac
     _speakButton = [NSButton buttonWithTitle:@"" target:self action:@selector(speakPressed:)];
@@ -657,7 +704,7 @@ static NSString* SafeDisplayText(NSString* s) {
     _footerLeftLabel = DictLabel(@"", 11.5, NSFontWeightRegular, SecondaryTextColor());
     [_footerBar addSubview:_footerLeftLabel];
 
-    _footerRightLabel = DictLabel(@"↑↓ Chọn · ⌘1–9 Chọn nhanh · ⌘P Phát âm · Esc Đóng", 11.5, NSFontWeightRegular, SecondaryTextColor());
+    _footerRightLabel = DictLabel(@"↑↓ Chọn · ⌘D Đánh dấu · ⌘P Phát âm · Esc Đóng", 11.5, NSFontWeightRegular, SecondaryTextColor());
     _footerRightLabel.alignment = NSTextAlignmentRight;
     [_footerBar addSubview:_footerRightLabel];
 }
@@ -687,14 +734,22 @@ static NSString* SafeDisplayText(NSString* s) {
     _filterSep.frame = NSMakeRect(0, h - headerH - filterH - 1, w, 1);
 
     _lookupContainer.frame = NSMakeRect(0, bodyY, w, bodyH);
-    _resultsScroll.frame = NSMakeRect(0, 0, kLeftColWidth, bodyH);
+    BOOL showEmptyBar = (!_showingManager && _searchField.stringValue.length == 0);
+    CGFloat modeBarH = showEmptyBar ? 30 : 0;
+    _emptyModeBar.hidden = !showEmptyBar;
+    _emptyModeBar.frame = NSMakeRect(0, bodyH - modeBarH, kLeftColWidth, modeBarH);
+    _recentTabButton.frame = NSMakeRect(10, 4, 72, 22);
+    _favoritesTabButton.frame = NSMakeRect(86, 4, 68, 22);
+    _clearRecentButton.frame = NSMakeRect(kLeftColWidth - 78, 5, 70, 20);
+    _resultsScroll.frame = NSMakeRect(0, 0, kLeftColWidth, bodyH - modeBarH);
     _columnSep.frame = NSMakeRect(kLeftColWidth, 0, 1, bodyH);
     CGFloat rw = w - kLeftColWidth - 1;
     _rightPane.frame = NSMakeRect(kLeftColWidth + 1, 0, rw, bodyH);
     _defActionBar.frame = NSMakeRect(0, bodyH - 34, rw, 34);
-    _defSummaryLabel.frame = NSMakeRect(18, 8, rw - 150 - 38, 18);
+    _defSummaryLabel.frame = NSMakeRect(18, 8, rw - 150 - 76, 18);
     _copyDefButton.frame = NSMakeRect(rw - 128, 6, 114, 22);
     _speakButton.frame = NSMakeRect(rw - 128 - 6 - 32, 6, 32, 22);
+    _favoriteButton.frame = NSMakeRect(rw - 128 - 6 - 32 - 6 - 32, 6, 32, 22);
     _defScroll.frame = NSMakeRect(0, 0, rw, bodyH - 34);
     _definitionView.frame = NSMakeRect(0, 0, rw, MAX(bodyH - 34, _definitionView.frame.size.height));
 
@@ -824,6 +879,8 @@ static NSString* SafeDisplayText(NSString* s) {
     _closing = YES;
     [_copyResetTimer invalidate];
     _copyResetTimer = nil;
+    [_historyRecordTimer invalidate];
+    _historyRecordTimer = nil;
     [[WordSpeaker shared] stop];
     [_panel orderOut:nil];
     _closing = NO;
@@ -861,7 +918,7 @@ static NSString* SafeDisplayText(NSString* s) {
         [self updateDownloadSelectedButton];
         _footerRightLabel.stringValue = @"Esc Đóng · Hỗ trợ StarDict .zip / .ifo";
     } else {
-        _footerRightLabel.stringValue = @"↑↓ Chọn · ⌘1–9 Chọn nhanh · ⌘P Phát âm · Esc Đóng";
+        _footerRightLabel.stringValue = @"↑↓ Chọn · ⌘D Đánh dấu · ⌘P Phát âm · Esc Đóng";
     }
     [self updateFooterStatus];
 }
@@ -934,10 +991,52 @@ static NSString* SafeDisplayText(NSString* s) {
 
 #pragma mark - Search & Definition Rendering
 
+-(void)updateFavoriteButtonForWord:(nullable NSString*)word {
+    BOOL fav = (word.length > 0 && [_service isFavoriteWord:word]);
+    VOKSetButtonSymbol(_favoriteButton, fav ? @"star.fill" : @"star", 12);
+    _favoriteButton.contentTintColor = fav ? [NSColor systemOrangeColor] : SecondaryTextColor();
+    _favoriteButton.toolTip = VOKTooltip(fav ? @"Bỏ đánh dấu yêu thích (⌘D)" : @"Đánh dấu từ yêu thích (⌘D)");
+}
+
+-(void)scheduleHistoryRecordForWord:(NSString*)word {
+    [_historyRecordTimer invalidate];
+    _historyRecordTimer = nil;
+    if (word.length == 0 || _searchField.stringValue.length == 0)
+        return;
+    NSString* wordCopy = [word copy];
+    __weak DictionaryPalette* weakSelf = self;
+    _historyRecordTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:NO block:^(NSTimer* timer) {
+        DictionaryPalette* strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf->_historyRecordTimer = nil;
+        if ([strongSelf->_currentHeadword isEqualToString:wordCopy])
+            [strongSelf->_service recordLookupWord:wordCopy];
+    }];
+}
+
+-(void)recordCurrentWordImmediately {
+    [_historyRecordTimer invalidate];
+    _historyRecordTimer = nil;
+    if (_currentHeadword.length > 0)
+        [_service recordLookupWord:_currentHeadword];
+}
+
+-(void)updateEmptyModeButtons {
+    _recentTabButton.state = _showingFavoritesTab ? NSControlStateValueOff : NSControlStateValueOn;
+    _favoritesTabButton.state = _showingFavoritesTab ? NSControlStateValueOn : NSControlStateValueOff;
+    _recentTabButton.font = [NSFont systemFontOfSize:11.5 weight:_showingFavoritesTab ? NSFontWeightRegular : NSFontWeightSemibold];
+    _favoritesTabButton.font = [NSFont systemFontOfSize:11.5 weight:_showingFavoritesTab ? NSFontWeightSemibold : NSFontWeightRegular];
+    BOOL hasRecent = ([_service recentWords].count > 0);
+    _clearRecentButton.hidden = (_showingFavoritesTab || !hasRecent);
+}
+
 -(void)reloadResultsAndSelectFirst:(BOOL)selectFirst {
     NSString* query = _searchField.stringValue ?: @"";
     _searchGeneration++;
     NSUInteger gen = _searchGeneration;
+    [_historyRecordTimer invalidate];
+    _historyRecordTimer = nil;
+    [self layoutViews];
 
     if (![_service hasInstalledDictionary]) {
         _hits = @[];
@@ -948,8 +1047,15 @@ static NSString* SafeDisplayText(NSString* s) {
         return;
     }
 
-    // Immediate lookup on service (sub-ms mmap search); async guard keeps UI smooth on fast typing
-    NSArray<VOKDictionarySearchHit*>* hits = [_service search:query filterDictId:_selectedFilterDictId maxResults:80];
+    NSArray<VOKDictionarySearchHit*>* hits = nil;
+    if (query.length == 0) {
+        [self updateEmptyModeButtons];
+        NSArray<NSString*>* savedWords = _showingFavoritesTab ? [_service favoriteWords] : [_service recentWords];
+        hits = [_service hitsForWords:savedWords filterDictId:_selectedFilterDictId];
+    } else {
+        // Immediate lookup on service (sub-ms mmap search); async guard keeps UI smooth on fast typing
+        hits = [_service search:query filterDictId:_selectedFilterDictId maxResults:80];
+    }
     if (gen != _searchGeneration) return;
     _hits = hits;
     [_resultsTable reloadData];
@@ -964,14 +1070,19 @@ static NSString* SafeDisplayText(NSString* s) {
     } else {
         _selectedRow = -1;
         _currentDefinitions = @[];
+        _currentHeadword = nil;
         _definitionView.string = @"";
         if (query.length > 0) {
             [self showEmptyStateWithTitle:[NSString stringWithFormat:@"Không tìm thấy “%@”", query]
                                      hint:@"Kiểm tra chính tả, thử gõ không dấu hoặc tải thêm bộ từ điển ngôn ngữ khác."
                                showButton:YES];
+        } else if (_showingFavoritesTab) {
+            [self showEmptyStateWithTitle:@"Chưa có từ đã lưu"
+                                     hint:@"Khi tra từ, bấm biểu tượng ★ (hoặc ⌘D) để lưu từ vựng vào danh sách ôn tập."
+                               showButton:NO];
         } else {
-            [self showEmptyStateWithTitle:@"Sẵn sàng tra từ điển"
-                                     hint:@"Nhập từ cần tra vào ô phía trên để xem giải nghĩa ngay lập tức."
+            [self showEmptyStateWithTitle:@"Chưa có lịch sử tra gần đây"
+                                     hint:@"Nhập từ cần tra vào ô phía trên; các từ bạn xem sẽ tự động lưu tại đây."
                                showButton:NO];
         }
     }
@@ -1026,13 +1137,16 @@ static NSString* SafeDisplayText(NSString* s) {
     _emptyOverlay.hidden = YES;
     _defActionBar.hidden = NO;
     _defScroll.hidden = NO;
+    _currentHeadword = [hit.headword copy];
     _defSummaryLabel.stringValue = defs.count == 1
         ? defs[0].dictName
         : [NSString stringWithFormat:@"Khớp ở %lu bộ từ điển", (unsigned long)defs.count];
     [_copyResetTimer invalidate];
     _copyResetTimer = nil;
     [_copyDefButton setTitle:@"Sao chép nghĩa"];
+    [self updateFavoriteButtonForWord:_currentHeadword];
     [self updateSpeakerForHit:hit definitions:defs];
+    [self scheduleHistoryRecordForWord:_currentHeadword];
 
     [_definitionView.textStorage setAttributedString:[self renderedDefinitions:defs forHit:hit]];
     [_definitionView scrollToBeginningOfDocument:nil];
@@ -1216,7 +1330,37 @@ static NSParagraphStyle* HangingStyle(CGFloat first, CGFloat head, CGFloat befor
 }
 
 -(void)searchReturnPressed:(id)sender {
+    [self recordCurrentWordImmediately];
     [self copyDefinitionPressed:nil];
+}
+
+-(void)recentTabPressed:(id)sender {
+    _showingFavoritesTab = NO;
+    [self reloadResultsAndSelectFirst:YES];
+}
+
+-(void)favoritesTabPressed:(id)sender {
+    _showingFavoritesTab = YES;
+    [self reloadResultsAndSelectFirst:YES];
+}
+
+-(void)clearRecentPressed:(id)sender {
+    [_service clearRecentWords];
+    [self reloadResultsAndSelectFirst:YES];
+}
+
+-(void)favoritePressed:(id)sender {
+    [self toggleFavoriteCurrentWord];
+}
+
+-(void)toggleFavoriteCurrentWord {
+    if (_showingManager || _currentHeadword.length == 0)
+        return;
+    [self recordCurrentWordImmediately];
+    BOOL nowFav = [_service toggleFavoriteWord:_currentHeadword];
+    [self updateFavoriteButtonForWord:_currentHeadword];
+    if (_searchField.stringValue.length == 0 && _showingFavoritesTab && !nowFav)
+        [self reloadResultsAndSelectFirst:NO];
 }
 
 -(void)toggleManagerPressed:(id)sender {
@@ -1249,6 +1393,7 @@ static NSParagraphStyle* HangingStyle(CGFloat first, CGFloat head, CGFloat befor
     [_resultsTable selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)index] byExtendingSelection:NO];
     [_resultsTable scrollRowToVisible:(NSUInteger)index];
     [self displayHitAtRow:index];
+    [self recordCurrentWordImmediately];
 }
 
 -(void)copyDefinitionPressed:(id)sender {

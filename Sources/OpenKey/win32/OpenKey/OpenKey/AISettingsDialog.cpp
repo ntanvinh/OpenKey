@@ -39,6 +39,7 @@ enum {
     kIdEnabled,
     kIdShortcut,
     kIdStatus,
+    kIdTest,
     kIdBrowse,
     kIdProgramState,
     kIdLoginState,
@@ -52,7 +53,13 @@ enum {
 
 HWND g_window = NULL;
 HWND g_provider, g_note, g_address, g_model, g_modelChoice, g_key, g_saveKey, g_removeKey, g_getKey, g_keyState,
-     g_copySelection, g_enabled, g_shortcut, g_status;
+     g_copySelection, g_enabled, g_shortcut, g_status, g_test;
+enum class StatusKind { Normal, Success, Error };
+StatusKind g_statusKind = StatusKind::Normal;
+unsigned g_testRequest = 0;
+std::string g_testRequestFor;
+std::wstring g_testReply;
+bool g_testUsedUnsavedKey = false;
 //the programs of the computer (Codex CLI...): found by themselves, so the file is only asked for when it was not found; and the thinking level
 HWND g_browse, g_programState, g_effort;
 HWND g_labelProvider, g_labelAddress, g_labelProgram, g_labelModel, g_labelEffort, g_labelKey, g_labelAssistant;
@@ -86,9 +93,30 @@ std::wstring textOf(HWND control) {
     return text;
 }
 
-void setStatus(const std::wstring& text) {
-    if (g_status)
+void setStatus(const std::wstring& text, StatusKind kind) {
+    g_statusKind = kind;
+    if (g_status) {
         SetWindowTextW(g_status, text.c_str());
+        InvalidateRect(g_status, NULL, TRUE);
+    }
+}
+
+void setStatus(const std::wstring& text) {
+    setStatus(text, StatusKind::Normal);
+}
+
+void cancelTest() {
+    if (g_testRequest) {
+        AIClient::cancel(g_testRequest);
+        g_testRequest = 0;
+    }
+    g_testRequestFor.clear();
+    g_testReply.clear();
+    g_testUsedUnsavedKey = false;
+    if (g_test) {
+        SetWindowTextW(g_test, L"Kiểm tra kết nối");
+        EnableWindow(g_test, TRUE);
+    }
 }
 
 //the providers in the order of the rows of the box: the programs that are not installed are left out (fillProviders)
@@ -225,6 +253,7 @@ void showLogin();
 
 //The fields show the service that is chosen
 void showProvider() {
+    cancelTest();
     const vai::Provider& provider = chosenProvider();
     const vai::agent::Agent* program = chosenAgent();
     g_filling = true;
@@ -328,6 +357,82 @@ void removeKey() {
     AIKeyStore::setKeyForProvider(provider.id, "");
     showKeyState();
     setStatus(L"Đã xoá key.");
+}
+
+void testConnection() {
+    cancelTest();
+    const vai::Provider& provider = chosenProvider();
+    bool isProgram = chosenAgent() != NULL;
+    if (!isProgram && !saveAddress())
+        return;
+    saveModel();
+
+    vai::Config config;
+    std::wstring reason;
+    bool usedUnsavedKey = false;
+    std::string typedKey;
+    if (!isProgram) {
+        std::wstring rawKey = textOf(g_key);
+        if (!rawKey.empty()) {
+            vai::KeyProblem problem;
+            typedKey = vai::cleanKey(wideStringToUtf8(rawKey), problem);
+            if (typedKey.empty()) {
+                setStatus(AIText::forKeyProblem(problem), StatusKind::Error);
+                return;
+            }
+        }
+    }
+
+    if (!AISettings::configurationFor(provider, true, config, reason)) {
+        if (!isProgram && !typedKey.empty()) {
+            vai::AddressProblem addressProblem;
+            std::string address = vai::cleanBaseUrl(AISettings::baseUrlFor(provider), addressProblem);
+            if (address.empty()) {
+                SecureZeroMemory(&typedKey[0], typedKey.size());
+                setStatus(AIText::forAddressProblem(addressProblem), StatusKind::Error);
+                return;
+            }
+            std::string model = AISettings::modelFor(provider);
+            if (model.empty()) {
+                SecureZeroMemory(&typedKey[0], typedKey.size());
+                setStatus(L"Chưa chọn model. Hãy nhập hoặc chọn tên model trước.", StatusKind::Error);
+                return;
+            }
+            config = vai::Config();
+            config.provider = provider;
+            config.baseUrl = address;
+            config.model = model;
+            config.key = typedKey;
+            usedUnsavedKey = true;
+        } else {
+            if (!typedKey.empty())
+                SecureZeroMemory(&typedKey[0], typedKey.size());
+            setStatus(reason, StatusKind::Error);
+            return;
+        }
+    } else if (!isProgram && !typedKey.empty()) {
+        config.key = typedKey;
+        usedUnsavedKey = true;
+    }
+
+    if (!typedKey.empty())
+        SecureZeroMemory(&typedKey[0], typedKey.size());
+
+    config.systemPrompt = "Reply with the single word OK.";
+    unsigned id = AIClient::generate(config, "Say OK", g_window, reason);
+    if (!config.key.empty())
+        SecureZeroMemory(&config.key[0], config.key.size());
+    if (id == 0) {
+        setStatus(reason, StatusKind::Error);
+        return;
+    }
+    g_testRequest = id;
+    g_testRequestFor = provider.id;
+    g_testReply.clear();
+    g_testUsedUnsavedKey = usedUnsavedKey;
+    EnableWindow(g_test, FALSE);
+    SetWindowTextW(g_test, L"Đang kiểm tra...");
+    setStatus(L"Đang kiểm tra kết nối...", StatusKind::Normal);
 }
 
 //The list of models is asked by itself, when the window opens or comes back and when the service changes; once in half a minute at most
@@ -434,7 +539,7 @@ void showLogin() {
     } else if (hasCommand) {
         text = L"Chưa xác định được trạng thái đăng nhập.";
     } else {
-        text = name + L" không báo trạng thái đăng nhập. Hãy đăng nhập theo hướng dẫn dưới đây, rồi thử \"Kiểm tra kết nối\" của trợ lý.";
+        text = name + L" không báo trạng thái đăng nhập. Hãy đăng nhập theo hướng dẫn dưới đây, rồi bấm nút \"Kiểm tra kết nối\" bên dưới.";
     }
     SetWindowTextW(g_loginState, text.c_str());
     SetWindowTextW(g_loginGuide, (L"Đăng nhập một lần: bấm \"Mở PowerShell\", dán lệnh dưới đây (Ctrl+V) rồi nhấn Enter, làm theo hướng dẫn của " + name +
@@ -550,6 +655,7 @@ void build() {
     g_enabled = child(L"BUTTON", L"Bật phím tắt mở trợ lý AI", WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 10, 10, kIdEnabled);
     g_shortcut = child(L"EDIT", L"", WS_TABSTOP | ES_READONLY | ES_CENTER, 0, 0, 10, 10, kIdShortcut, WS_EX_CLIENTEDGE);
     g_copySelection = child(L"BUTTON", L"Tự lấy chữ đang chọn khi mở (bằng Ctrl+C, rồi trả lại clipboard)", WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 10, 10, kIdCopySelection);
+    g_test = child(L"BUTTON", L"Kiểm tra kết nối", WS_TABSTOP | BS_PUSHBUTTON, 0, 0, 10, 10, kIdTest);
     g_status = child(L"STATIC", L"", 0, 0, 0, 10, 10, kIdStatus);
     ShortcutField::attach(g_shortcut, &vAIHotKey, L"vAIHotKey", setStatus);
     layout();
@@ -640,8 +746,10 @@ void layout() {
     place(g_enabled, pad, y, fieldWidth - px(220), px(24), true);
     place(g_shortcut, width - pad - px(200), y - px(2), px(200), rowHeight, true);
     y += rowHeight + px(2);
-    place(g_copySelection, pad, y, fieldWidth, px(24), true); y += px(30);
-    place(g_status, pad, y, fieldWidth, px(40), true); y += px(46);
+    place(g_copySelection, pad, y, fieldWidth, px(24), true); y += px(32);
+    int testButtonWidth = px(140);
+    place(g_test, pad, y, testButtonWidth, rowHeight, true);
+    place(g_status, pad + testButtonWidth + px(10), y + px(2), fieldWidth - testButtonWidth - px(10), px(44), true); y += px(50);
 
     RECT frame = {0, 0, width, y};
     AdjustWindowRect(&frame, WS_CAPTION | WS_SYSMENU, FALSE);
@@ -670,12 +778,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         int id = GetDlgCtrlID((HWND)lParam);
         bool quiet = id == kIdNote || id == kIdKeyState || id == kIdStatus || id == kIdLoginGuide;
         COLORREF color = quiet ? theme.secondaryText : theme.text;
-        if (id == kIdLoginState) {
+        if (id == kIdStatus) {
+            if (g_statusKind == StatusKind::Success)
+                color = theme.successText;
+            else if (g_statusKind == StatusKind::Error)
+                color = theme.errorText;
+        } else if (id == kIdLoginState) {
             vai::agent::LoginStatus status;
             const vai::agent::Agent* program = chosenAgent();
             if (program != NULL && loginKnown(*program, status))
-                color = status.state == vai::agent::LoginState::SignedIn ? RGB(46, 160, 67)
-                      : status.state == vai::agent::LoginState::SignedOut ? RGB(224, 131, 0) : theme.secondaryText;
+                color = status.state == vai::agent::LoginState::SignedIn ? theme.successText
+                      : status.state == vai::agent::LoginState::SignedOut ? theme.warningText : theme.secondaryText;
         }
         SetTextColor((HDC)wParam, color);
         SetBkColor((HDC)wParam, theme.background);
@@ -735,7 +848,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         } else if (id == kIdCopySelection && code == BN_CLICKED) {
             vAICopySelection = SendMessageW(g_copySelection, BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0;
             OpenKeyHelper::setRegInt(L"vAICopySelection", vAICopySelection);
+        } else if (id == kIdTest && code == BN_CLICKED) {
+            testConnection();
         } else if (id == IDCANCEL) {
+            cancelTest();
             ShowWindow(window, SW_HIDE);
         }
         return 0;
@@ -746,6 +862,51 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             SetWindowTextW(g_copyCommand, L"Sao chép lệnh");
         }
         return 0;
+    case AIClient::kMessageText: {
+        std::wstring* piece = (std::wstring*)lParam;
+        if (piece) {
+            if ((unsigned)wParam == g_testRequest && g_testRequestFor == chosenProvider().id)
+                g_testReply += *piece;
+            delete piece;
+        }
+        return 0;
+    }
+    case AIClient::kMessageDone: {
+        AIClient::Done* done = (AIClient::Done*)lParam;
+        if (done) {
+            if ((unsigned)wParam == g_testRequest) {
+                bool sameProvider = g_testRequestFor == chosenProvider().id;
+                std::wstring reply = g_testReply;
+                bool unsaved = g_testUsedUnsavedKey;
+                g_testRequest = 0;
+                g_testRequestFor.clear();
+                g_testReply.clear();
+                g_testUsedUnsavedKey = false;
+                if (g_test) {
+                    SetWindowTextW(g_test, L"Kiểm tra kết nối");
+                    EnableWindow(g_test, TRUE);
+                }
+                if (sameProvider) {
+                    if (!done->error.ok()) {
+                        setStatus(done->message, StatusKind::Error);
+                    } else {
+                        size_t a = 0, b = reply.size();
+                        while (a < b && (reply[a] == L' ' || reply[a] == L'\t' || reply[a] == L'\r' || reply[a] == L'\n')) a++;
+                        while (b > a && (reply[b - 1] == L' ' || reply[b - 1] == L'\t' || reply[b - 1] == L'\r' || reply[b - 1] == L'\n')) b--;
+                        std::wstring shown = reply.substr(a, b - a);
+                        if (shown.size() > 40)
+                            shown = shown.substr(0, 40) + L"\u2026";
+                        std::wstring msg = L"Kết nối tốt. " + AIText::displayName(chosenProvider()) + L" trả lời: \u201C" + shown + L"\u201D.";
+                        if (unsaved)
+                            msg += L" (Chưa lưu key \u2014 bấm \"Lưu key\" để lưu lại.)";
+                        setStatus(msg, StatusKind::Success);
+                    }
+                }
+            }
+            delete done;
+        }
+        return 0;
+    }
     case AIClient::kMessageLogin: {
         AIClient::Login* login = (AIClient::Login*)lParam;
         if (login) {
@@ -798,10 +959,24 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
             requestModels(false);
         }
         break;
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        if (FeatureTheme::isThemeChangeMessage(message, lParam)) {
+            FeatureTheme::Colors theme = FeatureTheme::colors();
+            if (g_fieldBrush) DeleteObject(g_fieldBrush);
+            if (g_backgroundBrush) DeleteObject(g_backgroundBrush);
+            g_fieldBrush = CreateSolidBrush(theme.field);
+            g_backgroundBrush = CreateSolidBrush(theme.background);
+            FeatureTheme::applyWindowTheme(window);
+            RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+        }
+        return 0;
     case WM_CLOSE:
+        cancelTest();
         ShowWindow(window, SW_HIDE);
         return 0;
     case WM_DESTROY:
+        cancelTest();
         FeatureWindows::unregisterDialog(window);
         g_window = NULL;
         return 0;
@@ -836,6 +1011,7 @@ bool create() {
                                CW_USEDEFAULT, px(600), px(700), NULL, NULL, instance, NULL);
     if (!g_window)
         return false;
+    FeatureTheme::applyWindowTheme(g_window);
     FeatureWindows::registerDialog(g_window);
     build();
     return true;

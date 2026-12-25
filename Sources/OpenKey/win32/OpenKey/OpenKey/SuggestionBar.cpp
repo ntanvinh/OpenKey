@@ -32,6 +32,7 @@ bool g_firstUsesTab = true;
 std::vector<int> g_itemWidths;   //at the dpi of the last layout
 int g_dpi = 96;
 bool g_faded = false;
+bool g_previewing = false;
 DWORD g_overSince = 0;           //GetTickCount when the pointer came over the bar, 0 when it is not over
 HFONT g_wordFont = NULL;
 HFONT g_hintFont = NULL;
@@ -279,6 +280,7 @@ void SuggestionBar::setWords(const std::vector<std::wstring>& words, bool firstU
 void SuggestionBar::showBelow(const RECT& line) {
     if (!g_window)
         return;
+    g_previewing = false;
     RECT bar;
     GetWindowRect(g_window, &bar);
     int width = bar.right - bar.left, height = bar.bottom - bar.top;
@@ -312,6 +314,7 @@ void SuggestionBar::hide() {
         return;
     KillTimer(g_window, kTimerPointer);
     g_faded = false;
+    g_previewing = false;
     g_overSince = 0;
     ShowWindow(g_window, SW_HIDE);
 }
@@ -321,6 +324,43 @@ bool SuggestionBar::isVisible() {
 }
 
 void SuggestionBar::appearanceChanged() {
-    if (g_window)
+    if (g_window && !g_previewing)
         setAlpha(g_faded ? hoverAlpha() : normalAlpha());
+}
+
+void SuggestionBar::showPreview(const RECT& anchor, BYTE alpha) {
+    if (!g_window)
+        return;
+    std::vector<std::wstring> sample;
+    sample.push_back(L"tiếng Việt");
+    sample.push_back(L"VOpenKey");
+    sample.push_back(L"gõ nhanh");
+    setWords(sample, vSuggestTabAccepts != 0);
+
+    RECT bar;
+    GetWindowRect(g_window, &bar);
+    int width = bar.right - bar.left, height = bar.bottom - bar.top;
+
+    POINT corner = {anchor.left, anchor.top};
+    MONITORINFO monitor = {sizeof(monitor)};
+    GetMonitorInfoW(MonitorFromPoint(corner, MONITOR_DEFAULTTONEAREST), &monitor);
+    RECT area = monitor.rcWork;
+
+    int margin = scaled(kScreenMargin);
+    int x = (std::max)((int)area.left + margin, (std::min)((int)anchor.left, (int)area.right - width - margin));
+    int y = (int)anchor.bottom + scaled(kDistanceFromText);
+    if (y + height > (int)area.bottom - margin)
+        y = (std::max)((int)area.top + margin, (int)anchor.top - height - scaled(kDistanceFromText));
+
+    KillTimer(g_window, kTimerPointer);
+    g_faded = false;
+    g_previewing = true;
+    g_overSince = 0;
+    setAlpha(alpha);
+    SetWindowPos(g_window, HWND_TOPMOST, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void SuggestionBar::hidePreview() {
+    if (g_window && g_previewing)
+        hide();
 }

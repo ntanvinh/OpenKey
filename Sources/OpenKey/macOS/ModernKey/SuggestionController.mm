@@ -131,7 +131,7 @@ void BarHost::hideCandidates() {
     if (![fm fileExistsAtPath:readme.path]) {
         NSString* text =
             @"VOpenKey AI - Từ điển gợi ý\n\n"
-            @"Thả các file .txt vào thư mục này rồi vào Cài đặt > Gõ tắt > \"Tải lại từ điển\" (hoặc mở lại VOpenKey AI).\n"
+            @"Thả các file .txt vào thư mục này rồi vào Cài đặt > Gợi ý > \"Tải lại từ điển\" (hoặc mở lại VOpenKey AI).\n"
             @"Mỗi dòng một mục, dùng phím Tab để ngăn cách chữ và số lần dùng:\n\n"
             @"    xin chào<TAB>3000          một từ và số lần dùng (có thể bỏ số)\n"
             @"    xin chào các bạn<TAB>20    nhiều từ: VOpenKey AI học từ nào hay đi sau từ nào\n"

@@ -2643,4 +2643,112 @@ std::vector<DefinitionSection> DictEngine::loadDefinitions(const SearchItem& ite
     return out;
 }
 
+// ============================================================================================================
+// DictUserState (recent lookups + bookmarked favorites)
+// ============================================================================================================
+
+bool DictUserState::loadFromJson(const std::string& jsonText) {
+    recent_.clear();
+    favorites_.clear();
+    vjson::Value root;
+    if (!vjson::parse(jsonText, root) || !root.isObject())
+        return false;
+
+    auto readList = [](const vjson::Value& arr, std::vector<UserWordEntry>& dst, size_t maxCount) {
+        if (!arr.isArray()) return;
+        for (size_t i = 0; i < arr.items().size(); ++i) {
+            if (maxCount > 0 && dst.size() >= maxCount) break;
+            const vjson::Value& obj = arr.items()[i];
+            if (!obj.isObject()) continue;
+            std::string hw = trimAscii(obj["headword"].asString());
+            if (hw.empty()) continue;
+            std::string key = lowercaseUtf8(hw);
+            bool dup = false;
+            for (size_t k = 0; k < dst.size(); ++k) {
+                if (lowercaseUtf8(dst[k].headword) == key) { dup = true; break; }
+            }
+            if (dup) continue;
+            UserWordEntry e;
+            e.headword = hw;
+            e.timestamp = obj["timestamp"].asNumber(0);
+            dst.push_back(e);
+        }
+    };
+
+    readList(root["recent"], recent_, kMaxRecent);
+    readList(root["favorites"], favorites_, 0);
+    return true;
+}
+
+std::string DictUserState::toJson() const {
+    vjson::Value root = vjson::Value::object();
+    root.set("version", vjson::Value::number(1));
+
+    auto writeList = [](const std::vector<UserWordEntry>& src) {
+        vjson::Value arr = vjson::Value::array();
+        for (size_t i = 0; i < src.size(); ++i) {
+            vjson::Value o = vjson::Value::object();
+            o.set("headword", vjson::Value::string(src[i].headword));
+            o.set("timestamp", vjson::Value::number(src[i].timestamp));
+            arr.push(o);
+        }
+        return arr;
+    };
+
+    root.set("recent", writeList(recent_));
+    root.set("favorites", writeList(favorites_));
+    return vjson::write(root, true);
+}
+
+bool DictUserState::recordLookup(const std::string& headword, double timestamp) {
+    std::string hw = trimAscii(headword);
+    if (hw.empty()) return false;
+    std::string key = lowercaseUtf8(hw);
+    for (size_t i = 0; i < recent_.size(); ++i) {
+        if (lowercaseUtf8(recent_[i].headword) == key) {
+            recent_.erase(recent_.begin() + (long)i);
+            break;
+        }
+    }
+    UserWordEntry e;
+    e.headword = hw;
+    e.timestamp = timestamp;
+    recent_.insert(recent_.begin(), e);
+    if (recent_.size() > kMaxRecent)
+        recent_.resize(kMaxRecent);
+    return true;
+}
+
+bool DictUserState::toggleFavorite(const std::string& headword, double timestamp) {
+    std::string hw = trimAscii(headword);
+    if (hw.empty()) return false;
+    std::string key = lowercaseUtf8(hw);
+    for (size_t i = 0; i < favorites_.size(); ++i) {
+        if (lowercaseUtf8(favorites_[i].headword) == key) {
+            favorites_.erase(favorites_.begin() + (long)i);
+            return false;
+        }
+    }
+    UserWordEntry e;
+    e.headword = hw;
+    e.timestamp = timestamp;
+    favorites_.insert(favorites_.begin(), e);
+    return true;
+}
+
+bool DictUserState::isFavorite(const std::string& headword) const {
+    std::string hw = trimAscii(headword);
+    if (hw.empty()) return false;
+    std::string key = lowercaseUtf8(hw);
+    for (size_t i = 0; i < favorites_.size(); ++i) {
+        if (lowercaseUtf8(favorites_[i].headword) == key)
+            return true;
+    }
+    return false;
+}
+
+void DictUserState::clearRecent() {
+    recent_.clear();
+}
+
 } // namespace vdict

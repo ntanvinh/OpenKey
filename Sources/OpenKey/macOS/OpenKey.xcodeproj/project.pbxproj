@@ -35,6 +35,9 @@
 		5EC0DE10062DD235675C302D /* StatusMenuController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE1033724A4EF33C253D /* StatusMenuController.m */; };
 		5EC0DE10695C72BB713E6B27 /* SettingsWindowController.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE105D7FC0B71EC81B27 /* SettingsWindowController.m */; };
 		5EC0DE10B11639488171E80C /* AboutPanel.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE100726B5EE2214140E /* AboutPanel.m */; };
+		5EC0DE332026122501000003 /* AIPresetStore.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE332026122501000001 /* AIPresetStore.mm */; };
+		5EC0DE332026122502000003 /* AIPresetManager.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE332026122502000001 /* AIPresetManager.m */; };
+		5EC0DE332026122503000003 /* AIUserPresets.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE332026122503000001 /* AIUserPresets.cpp */; };
 		5EC0DE10D3CC7F5E5448D712 /* AIPresets.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE1065431BAA9B20569D /* AIPresets.m */; };
 		5EC0DE1080788A4F4E60974A /* DonationWindow.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE100DEB1E950EDF4D1F /* DonationWindow.m */; };
 		5EC0DE104A3230845A6DB3D3 /* Donation.m in Sources */ = {isa = PBXBuildFile; fileRef = 5EC0DE102463CE88339B8976 /* Donation.m */; };
@@ -189,6 +192,12 @@
 		5EC0DE105D7FC0B71EC81B27 /* SettingsWindowController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SettingsWindowController.m; sourceTree = "<group>"; };
 		5EC0DE10C6C84D5167A489C2 /* AboutPanel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AboutPanel.h; sourceTree = "<group>"; };
 		5EC0DE100726B5EE2214140E /* AboutPanel.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AboutPanel.m; sourceTree = "<group>"; };
+		5EC0DE332026122501000002 /* AIPresetStore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AIPresetStore.h; sourceTree = "<group>"; };
+		5EC0DE332026122501000001 /* AIPresetStore.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = AIPresetStore.mm; sourceTree = "<group>"; };
+		5EC0DE332026122502000002 /* AIPresetManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AIPresetManager.h; sourceTree = "<group>"; };
+		5EC0DE332026122502000001 /* AIPresetManager.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AIPresetManager.m; sourceTree = "<group>"; };
+		5EC0DE332026122503000002 /* AIUserPresets.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AIUserPresets.h; sourceTree = "<group>"; };
+		5EC0DE332026122503000001 /* AIUserPresets.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = AIUserPresets.cpp; sourceTree = "<group>"; };
 		5EC0DE1053365554D6C334E4 /* AIPresets.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AIPresets.h; sourceTree = "<group>"; };
 		5EC0DE1065431BAA9B20569D /* AIPresets.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = AIPresets.m; sourceTree = "<group>"; };
 		5EC0DE1084E2C6869EB1ED71 /* DonationWindow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DonationWindow.h; sourceTree = "<group>"; };
@@ -504,6 +513,10 @@
 				5EC0DE100726B5EE2214140E /* AboutPanel.m */,
 				5EC0DE1053365554D6C334E4 /* AIPresets.h */,
 				5EC0DE1065431BAA9B20569D /* AIPresets.m */,
+				5EC0DE332026122502000002 /* AIPresetManager.h */,
+				5EC0DE332026122502000001 /* AIPresetManager.m */,
+				5EC0DE332026122501000002 /* AIPresetStore.h */,
+				5EC0DE332026122501000001 /* AIPresetStore.mm */,
 				5EC0DE1084E2C6869EB1ED71 /* DonationWindow.h */,
 				5EC0DE100DEB1E950EDF4D1F /* DonationWindow.m */,
 				5EC0DE1010321DE14B2BBB13 /* Donation.h */,
@@ -639,6 +652,8 @@
 				5EC0DE32202611220009 /* DictStore.h */,
 				5EC0DE32202611220012 /* MiniJson.cpp */,
 				5EC0DE32202611220014 /* MiniJson.h */,
+				5EC0DE332026122503000002 /* AIUserPresets.h */,
+				5EC0DE332026122503000001 /* AIUserPresets.cpp */,
 				5EC0DE33202611230004 /* WordSpeech.cpp */,
 				5EC0DE33202611230006 /* WordSpeech.h */,
 				5EC0DE1A202610140013 /* SnippetSearch.cpp */,
@@ -810,6 +825,9 @@
 				5EC0DE10695C72BB713E6B27 /* SettingsWindowController.m in Sources */,
 				5EC0DE10B11639488171E80C /* AboutPanel.m in Sources */,
 				5EC0DE10D3CC7F5E5448D712 /* AIPresets.m in Sources */,
+				5EC0DE332026122503000003 /* AIUserPresets.cpp in Sources */,
+				5EC0DE332026122502000003 /* AIPresetManager.m in Sources */,
+				5EC0DE332026122501000003 /* AIPresetStore.mm in Sources */,
 				5EC0DE1080788A4F4E60974A /* DonationWindow.m in Sources */,
 				5EC0DE104A3230845A6DB3D3 /* Donation.m in Sources */,
 				2389467D21FDDB920030A13B /* OpenKeyManager.m in Sources */,

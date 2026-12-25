@@ -28,4 +28,8 @@ public:
     static bool isVisible();
     /// The transparency settings changed: the bar that is up takes the new level at once.
     static void appearanceChanged();
+    /// Shows a non-activating live preview near `anchor` with the given alpha (for the transparency sliders).
+    static void showPreview(const RECT& anchor, BYTE alpha);
+    /// Hides the bar only if it is currently showing a live preview.
+    static void hidePreview();
 };

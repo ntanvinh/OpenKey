@@ -4,25 +4,8 @@ name: Product docs
 # (see CLAUDE.md). Only this check was kept from the old msbuild.yml: its Windows build duplicated windows-build.yml and ran
 # on every push, which used Windows runner minutes for nothing (GitHub paused Actions on this fork for its usage, 2026-12).
 
+# Started only by hand (Run workflow): it runs on GitHub-hosted runners, so a push or a pull request never starts it.
 on:
-  push:
-    branches: [ "master" ]
-    paths:
-      - "README.md"
-      - "marketing/**"
-      - "docs/vopenkey-ai/**"
-      - "Sources/OpenKey/win32/README.md"
-      - "scripts/check-product-docs.py"
-      - ".github/workflows/product-docs.yml"
-  pull_request:
-    branches: [ "master" ]
-    paths:
-      - "README.md"
-      - "marketing/**"
-      - "docs/vopenkey-ai/**"
-      - "Sources/OpenKey/win32/README.md"
-      - "scripts/check-product-docs.py"
-      - ".github/workflows/product-docs.yml"
   workflow_dispatch:
 
 permissions:

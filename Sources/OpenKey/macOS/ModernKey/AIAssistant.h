@@ -19,6 +19,8 @@
 //    take a few ideas or a draft and write the whole message in the tone that suits the occasion and the person), Thơ (four kinds of poem), and
 //    Độ dài & dịch (Ngắn gọn, Đầy đủ hơn, Dịch sang Anh/Việt). One click applies it to the text of the box and asks at once; the button stays
 //    lit, so that "Tạo lại" asks the same again, and goes out when the text is edited (what is typed then is a request of its own).
+//  - The right button of the mouse on a conversion pins it in a tab of its own, "Yêu thích", which comes first and is there only when it has
+//    something. "Tuỳ chỉnh…" opens a sheet (AIPresetManager) to write conversions of one's own, which are in that tab too, and to order it.
 //  - The gear in the header opens the settings of the AI at any time.
 //  - "Tạo ảnh" (Codex CLI only) asks Codex for a picture of what is in the box, with its imagegen skill named in the request, as it makes
 //    poor pictures otherwise. The picture is shown in the place of the answer; it can be copied, put into the application, or shown in the
@@ -34,6 +36,7 @@
 #import "AIClient.h"
 #import "AIHardware.h"
 #import "AIPresets.h"
+#import "AIPresetStore.h"
 #import "SnippetInserter.h"
 
 typedef NS_ENUM(NSInteger, AIAssistantState) {
@@ -103,7 +106,17 @@ typedef NS_ENUM(NSInteger, AIAssistantState) {
 /// The buttons of the ready-made conversions, in the order of +[AIPresets all] (all of them, also those of the tabs that are not shown), and
 /// the one that is chosen (nil when none is).
 @property (nonatomic, readonly) NSArray<NSButton*>* presetButtons;
-/// The tabs: one segment for each group of +[AIPresets groups]. Only the buttons of the selected one are shown.
+/// Where the pinned conversions and the user's own are kept; the one of the application unless a test gives its own before the window is built.
+@property (nonatomic) AIPresetStore* presetStore;
+/// The buttons of the tab "Yêu thích", in order; empty when there is no such tab.
+@property (nonatomic, readonly) NSArray<NSButton*>* favoriteButtons;
+/// "Tuỳ chỉnh…": opens the sheet where the user writes conversions and orders the pinned ones.
+@property (nonatomic, readonly) NSButton* customizeButton;
+/// What the menu of the right button of the mouse on a conversion does.
+-(void)togglePinOfPresetWithIdentifier:(NSString*)identifier;
+/// Makes the tabs and their buttons again from the store (after the sheet was closed).
+-(void)rebuildPresetStrip;
+/// The tabs: "Yêu thích" when it has something, then one segment for each group of +[AIPresets groups]. Only the buttons of the selected one are shown.
 @property (nonatomic, readonly) NSSegmentedControl* presetGroupControl;
 @property (nonatomic, readonly) NSString* selectedPresetGroup;
 -(void)selectPresetGroupWithIdentifier:(NSString*)identifier;

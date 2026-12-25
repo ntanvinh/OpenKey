@@ -255,6 +255,32 @@ private:
     std::vector<std::unique_ptr<OpenDict> > dicts_;
 };
 
+struct UserWordEntry {
+    std::string headword;
+    double timestamp = 0; // Unix epoch seconds
+};
+
+/// Persists up to 50 recent lookups and bookmarked favorite words in dictionary-state.json.
+class DictUserState {
+public:
+    static const size_t kMaxRecent = 50;
+
+    bool loadFromJson(const std::string& jsonText);
+    std::string toJson() const;
+
+    bool recordLookup(const std::string& headword, double timestamp);
+    bool toggleFavorite(const std::string& headword, double timestamp);
+    bool isFavorite(const std::string& headword) const;
+    void clearRecent();
+
+    const std::vector<UserWordEntry>& recent() const { return recent_; }
+    const std::vector<UserWordEntry>& favorites() const { return favorites_; }
+
+private:
+    std::vector<UserWordEntry> recent_;
+    std::vector<UserWordEntry> favorites_;
+};
+
 } // namespace vdict
 
 #endif /* DictStore_h */

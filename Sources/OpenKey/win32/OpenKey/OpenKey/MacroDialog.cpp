@@ -99,13 +99,13 @@ void MacroDialog::initDialog() {
 	LVCOLUMN LvCol;
 	memset(&LvCol, 0, sizeof(LvCol));
 	LvCol.mask = LVCF_FMT | LVCF_TEXT | LVCF_WIDTH | LVCF_SUBITEM;
-	LvCol.pszText = (LPWSTR)L"Macro Name";
+	LvCol.pszText = (LPWSTR)L"Từ viết tắt";
 	LvCol.cx = 165;
 	
 	SendMessage(listMacro, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_FULLROWSELECT, LVS_EX_FULLROWSELECT); // Set style
 	SendMessage(listMacro, LVM_INSERTCOLUMN, 0, (LPARAM)&LvCol); //macro name column
 
-	LvCol.pszText = (LPWSTR)L"Macro Content";  
+	LvCol.pszText = (LPWSTR)L"Nội dung thay thế";  
 	LvCol.cx = 695;
 	SendMessage(listMacro, LVM_INSERTCOLUMN, 1, (LPARAM)&LvCol); //macro content column
 
@@ -186,6 +186,11 @@ void MacroDialog::onDeleteMacroButton() {
 		return;
 	}
 
+	wstring question = L"Bạn có chắc muốn xoá từ gõ tắt \"" + name + L"\"?";
+	if (MessageBoxW(hDlg, question.c_str(), L"Xoá gõ tắt", MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) != IDYES) {
+		return;
+	}
+
 	if (deleteMacro(wideStringToUtf8(name))) {
 		saveAndReload();
 		SetWindowText(hMacroName, _T(""));
@@ -218,8 +223,15 @@ void MacroDialog::onImportMacroButton() {
 			MB_ICONEXCLAMATION | MB_YESNO
 		);
 		wstring path = ofn.lpstrFile;
+		DWORD attrs = GetFileAttributesW(path.c_str());
+		if (attrs == INVALID_FILE_ATTRIBUTES) {
+			MessageBoxW(hDlg, L"Không đọc được tệp gõ tắt đã chọn.", L"Nhập gõ tắt", MB_OK | MB_ICONERROR);
+			return;
+		}
 		readFromFile(wideStringToUtf8(path), msgboxID == IDYES);
 		saveAndReload();
+		wstring doneMsg = L"Đã nhập dữ liệu gõ tắt thành công (" + std::to_wstring(macroText.size()) + L" mục hiện có).";
+		MessageBoxW(hDlg, doneMsg.c_str(), L"Nhập gõ tắt", MB_OK | MB_ICONINFORMATION);
 	}
 }
 
@@ -238,10 +250,16 @@ void MacroDialog::onExportMacrobutton() {
 	ofn.nMaxFileTitle = 0;
 	ofn.lpstrInitialDir = NULL;
 	ofn.lpstrDefExt = (LPCWSTR)L"txt";
-	ofn.Flags = OFN_PATHMUSTEXIST | OFN_FILEMUSTEXIST;
+	ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT;
 	if (GetSaveFileName(&ofn) == TRUE) {
 		wstring path = ofn.lpstrFile;
 		saveToFile(wideStringToUtf8(path));
+		if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) {
+			wstring doneMsg = L"Đã xuất " + std::to_wstring(macroText.size()) + L" từ gõ tắt ra tệp:\n" + path;
+			MessageBoxW(hDlg, doneMsg.c_str(), L"Xuất gõ tắt", MB_OK | MB_ICONINFORMATION);
+		} else {
+			MessageBoxW(hDlg, L"Không xuất được tệp gõ tắt. Vui lòng kiểm tra quyền ghi ở thư mục đã chọn.", L"Xuất gõ tắt", MB_OK | MB_ICONERROR);
+		}
 	}
 }
 

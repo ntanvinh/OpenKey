@@ -36,4 +36,7 @@
 /// When the position of the text caret is not known: under the mouse pointer.
 -(void)showNearPoint:(NSPoint)point;
 
+/// Shows a non-activating live preview near `line` using either the normal or hover alpha.
+-(void)showPreviewBelowRect:(NSRect)line hoverAlpha:(BOOL)useHoverAlpha;
+
 @end

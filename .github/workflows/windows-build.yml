@@ -1,22 +1,11 @@
 name: Windows build
 
-# Builds the Windows version for x86 and x64 on every change of it and runs the tests of the portable code. This is the only
+# Builds the Windows version for x86 and x64 and runs the tests of the portable code. This is the only
 # place where the Windows code is compiled by Visual Studio and linked (the Mac only checks the syntax with mingw-w64).
 # The release itself is made by release-windows.yml.
 
+# Started only by hand (Run workflow): it runs on GitHub-hosted runners, so a push or a pull request never starts it.
 on:
-  push:
-    paths:
-      - "Sources/OpenKey/win32/**"
-      - "Sources/OpenKey/engine/**"
-      - ".github/workflows/windows-build.yml"
-      - "scripts/windows-ui-test.ps1"
-      - "scripts/test-portable.sh"
-  pull_request:
-    paths:
-      - "Sources/OpenKey/win32/**"
-      - "Sources/OpenKey/engine/**"
-      - "scripts/windows-ui-test.ps1"
   workflow_dispatch:
 
 env:

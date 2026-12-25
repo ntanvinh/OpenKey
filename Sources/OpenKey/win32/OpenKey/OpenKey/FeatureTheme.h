@@ -19,6 +19,10 @@ struct Colors {
     COLORREF chosen;          //background of the chosen item
     COLORREF chosenText;
     COLORREF field;           //background of a text box
+    COLORREF accentText;      //badges, highlights, variable tokens
+    COLORREF errorText;       //errors, failures
+    COLORREF successText;     //connected, signed in, enabled
+    COLORREF warningText;     //signed out, caution
 };
 
 inline bool usesLightTheme() {
@@ -39,7 +43,39 @@ inline Colors colors() {
     c.chosen = GetSysColor(COLOR_HIGHLIGHT);
     c.chosenText = GetSysColor(COLOR_HIGHLIGHTTEXT);
     c.field = light ? RGB(255, 255, 255) : RGB(32, 32, 32);
+    c.accentText = light ? RGB(0, 95, 195) : RGB(100, 175, 255);
+    c.errorText = light ? RGB(200, 35, 35) : RGB(255, 115, 115);
+    c.successText = light ? RGB(18, 125, 58) : RGB(87, 204, 130);
+    c.warningText = light ? RGB(175, 95, 0) : RGB(245, 180, 65);
     return c;
+}
+
+/// Applies the Windows 10/11 dark or light title bar attribute dynamically via dwmapi.dll.
+inline void applyWindowTheme(HWND hwnd) {
+    if (!hwnd)
+        return;
+    HMODULE dwm = GetModuleHandleW(L"dwmapi.dll");
+    if (!dwm)
+        dwm = LoadLibraryW(L"dwmapi.dll");
+    if (!dwm)
+        return;
+    typedef HRESULT (WINAPI *DwmSetWindowAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
+    DwmSetWindowAttributeFn setAttr = (DwmSetWindowAttributeFn)GetProcAddress(dwm, "DwmSetWindowAttribute");
+    if (!setAttr)
+        return;
+    BOOL dark = usesLightTheme() ? FALSE : TRUE;
+    const DWORD kDwmwaUseImmersiveDarkMode = 20;
+    const DWORD kDwmwaUseImmersiveDarkModeBefore20H1 = 19;
+    if (FAILED(setAttr(hwnd, kDwmwaUseImmersiveDarkMode, &dark, sizeof(dark))))
+        setAttr(hwnd, kDwmwaUseImmersiveDarkModeBefore20H1, &dark, sizeof(dark));
+}
+
+inline bool isThemeChangeMessage(UINT message, LPARAM lParam) {
+    if (message == WM_THEMECHANGED)
+        return true;
+    if (message == WM_SETTINGCHANGE && lParam != 0)
+        return wcscmp((const wchar_t*)lParam, L"ImmersiveColorSet") == 0;
+    return false;
 }
 
 /// The dpi of the main screen. The program declares itself DPI aware (DeclareDPIAware.manifest).

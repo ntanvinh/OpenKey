@@ -41,6 +41,10 @@ enum {
     kIdRowRemove = 114,
     kIdEmptyBtn = 115,
     kIdSpeak = 116,
+    kIdFavorite = 117,
+    kIdTabRecent = 118,
+    kIdTabFavorites = 119,
+    kIdClearRecent = 120,
     kIdFilterFirst = 200 // up to 215
 };
 
@@ -48,14 +52,19 @@ const UINT kMsgServiceUpdated = WM_APP + 61;
 const UINT kMsgImportDone = WM_APP + 62;
 const UINT_PTR kTimerSearch = 1;
 const UINT_PTR kTimerCopyReset = 2;
+const UINT_PTR kTimerRecordHistory = 3;
 
 HWND g_window = NULL;
 HWND g_search = NULL;
 HWND g_clearBtn = NULL;
 HWND g_mgrBtn = NULL;
 HWND g_closeBtn = NULL;
+HWND g_tabRecent = NULL;
+HWND g_tabFavorites = NULL;
+HWND g_clearRecentBtn = NULL;
 HWND g_results = NULL;
 HWND g_defHeader = NULL;
+HWND g_favoriteBtn = NULL;
 HWND g_copyDefBtn = NULL;
 HWND g_speakBtn = NULL;
 HWND g_defView = NULL;
@@ -97,6 +106,9 @@ bool g_defaultsSeeded = false;
 std::wstring g_renderedPlainText;
 std::wstring g_customStatusBanner;
 std::wstring g_speakText;       // what the speaker button reads for the word on show; empty when it is not an English word
+bool g_showingFavoritesTab = false;
+std::string g_currentHeadword;
+std::string g_pendingHistoryWord;
 
 int px(int at96) {
     return FeatureTheme::scale(at96, g_dpi);
@@ -146,7 +158,7 @@ void setRichOrPlainText(const std::wstring& plainText, const std::vector<vdict::
 
     FeatureTheme::Colors theme = FeatureTheme::colors();
     bool light = FeatureTheme::usesLightTheme();
-    COLORREF accentBlue = light ? RGB(0, 95, 195) : RGB(100, 175, 255);
+    COLORREF accentBlue = theme.accentText;
     COLORREF accentTeal = light ? RGB(10, 125, 130) : RGB(80, 210, 200);
 
     SendMessageW(g_defView, WM_SETREDRAW, FALSE, 0);
@@ -350,17 +362,74 @@ void speakCurrentWord() {
         SetWindowTextW(g_footerLeft, L"Chưa có giọng đọc tiếng Anh · Cài ở Cài đặt › Giọng nói");
 }
 
+void updateFavoriteButton() {
+    if (!g_favoriteBtn) return;
+    bool hasWord = !g_currentHeadword.empty();
+    EnableWindow(g_favoriteBtn, hasWord);
+    bool fav = hasWord && DictionaryService::isFavoriteWord(g_currentHeadword);
+    SetWindowTextW(g_favoriteBtn, fav ? L"\u2605 Đã lưu" : L"\u2606 Lưu");
+}
+
+void scheduleHistoryRecord(const std::string& headword) {
+    if (g_window)
+        KillTimer(g_window, kTimerRecordHistory);
+    g_pendingHistoryWord.clear();
+    if (headword.empty() || !g_search || GetWindowTextLengthW(g_search) == 0)
+        return;
+    g_pendingHistoryWord = headword;
+    if (g_window)
+        SetTimer(g_window, kTimerRecordHistory, 1000, NULL);
+}
+
+void recordCurrentWordImmediately() {
+    if (g_window)
+        KillTimer(g_window, kTimerRecordHistory);
+    g_pendingHistoryWord.clear();
+    if (!g_currentHeadword.empty())
+        DictionaryService::recordLookupWord(g_currentHeadword);
+}
+
+void layoutLeftColumn(bool showEmptyBar) {
+    if (!g_results) return;
+    int h = px(kHeightAt96);
+    int bodyTop = px(80);
+    int bodyH = h - bodyTop - px(34);
+    int leftW = px(kLeftColAt96);
+    int barH = showEmptyBar ? px(28) : 0;
+    bool hasRecent = !DictionaryService::recentWords().empty();
+    ShowWindow(g_tabRecent, (!g_showingManager && showEmptyBar) ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_tabFavorites, (!g_showingManager && showEmptyBar) ? SW_SHOW : SW_HIDE);
+    ShowWindow(g_clearRecentBtn, (!g_showingManager && showEmptyBar && !g_showingFavoritesTab && hasRecent) ? SW_SHOW : SW_HIDE);
+    if (showEmptyBar) {
+        SendMessageW(g_tabRecent, WM_SETFONT, (WPARAM)(g_showingFavoritesTab ? g_smallFont : g_boldFont), TRUE);
+        SendMessageW(g_tabFavorites, WM_SETFONT, (WPARAM)(g_showingFavoritesTab ? g_boldFont : g_smallFont), TRUE);
+    }
+    MoveWindow(g_results, px(12), bodyTop + barH, leftW, bodyH - barH, TRUE);
+}
+
 void displayHit(int row) {
     if (row < 0 || (size_t)row >= g_hits.size()) {
+        g_currentHeadword.clear();
+        if (g_window) KillTimer(g_window, kTimerRecordHistory);
+        g_pendingHistoryWord.clear();
         SetWindowTextW(g_defHeader, L"");
         EnableWindow(g_copyDefBtn, FALSE);
+        updateFavoriteButton();
         clearSpeaker();
         bool hasDict = DictionaryService::hasInstalledDictionary();
+        bool emptyQuery = !g_search || GetWindowTextLengthW(g_search) == 0;
         ShowWindow(g_emptyBtn, hasDict ? SW_HIDE : SW_SHOW);
-        setRichOrPlainText(hasDict
-            ? L"Không tìm thấy từ khớp.\r\n\r\nThử kiểm tra chính tả, gõ không dấu hoặc mở Bộ từ điển để tải thêm ngôn ngữ."
-            : L"Chưa có bộ từ điển nào.\r\n\r\nBấm nút \"Bộ từ điển\" phía trên để tải từ điển Anh–Việt, Việt–Anh miễn phí hoặc nhập file StarDict.",
-            NULL, L"", L"");
+        std::wstring emptyMsg;
+        if (!hasDict) {
+            emptyMsg = L"Chưa có bộ từ điển nào.\r\n\r\nBấm nút \"Bộ từ điển\" phía trên để tải từ điển Anh–Việt, Việt–Anh miễn phí hoặc nhập file StarDict.";
+        } else if (emptyQuery && g_showingFavoritesTab) {
+            emptyMsg = L"Chưa có từ đã lưu.\r\n\r\nKhi tra từ, bấm nút \"\u2606 Lưu\" (hoặc Ctrl+D) để đánh dấu từ vựng ôn tập sau.";
+        } else if (emptyQuery) {
+            emptyMsg = L"Chưa có lịch sử tra gần đây.\r\n\r\nNhập từ cần tra vào ô phía trên; các từ bạn xem sẽ tự động lưu tại đây.";
+        } else {
+            emptyMsg = L"Không tìm thấy từ khớp.\r\n\r\nThử kiểm tra chính tả, gõ không dấu hoặc mở Bộ từ điển để tải thêm ngôn ngữ.";
+        }
+        setRichOrPlainText(emptyMsg, NULL, L"", L"");
         return;
     }
 
@@ -368,15 +437,20 @@ void displayHit(int row) {
     const vdict::SearchItem& item = g_hits[(size_t)row];
     std::vector<vdict::DefinitionSection> secs = DictionaryService::loadDefinitions(item, g_selectedFilterId);
     if (secs.empty()) {
+        g_currentHeadword.clear();
         SetWindowTextW(g_defHeader, L"");
         EnableWindow(g_copyDefBtn, FALSE);
+        updateFavoriteButton();
         clearSpeaker();
         setRichOrPlainText(L"Không đọc được nội dung mục từ này.", NULL, L"", L"");
         return;
     }
 
+    g_currentHeadword = item.headword;
     EnableWindow(g_copyDefBtn, TRUE);
+    updateFavoriteButton();
     updateSpeaker(item, secs);
+    scheduleHistoryRecord(g_currentHeadword);
     SetWindowTextW(g_defHeader, secs.size() == 1
         ? DictionaryService::utf8ToWide(secs[0].dictName).c_str()
         : (L"Khớp ở " + std::to_wstring(secs.size()) + L" bộ từ điển").c_str());
@@ -417,12 +491,20 @@ void reloadSearch(bool selectFirst) {
 
     if (!DictionaryService::hasInstalledDictionary()) {
         g_hits.clear();
+        layoutLeftColumn(false);
         SendMessageW(g_results, LB_RESETCONTENT, 0, 0);
         displayHit(-1);
         return;
     }
 
-    g_hits = DictionaryService::search(query, g_selectedFilterId, 80);
+    if (query.empty()) {
+        layoutLeftColumn(true);
+        std::vector<std::string> words = g_showingFavoritesTab ? DictionaryService::favoriteWords() : DictionaryService::recentWords();
+        g_hits = DictionaryService::lookupWords(words, g_selectedFilterId);
+    } else {
+        layoutLeftColumn(false);
+        g_hits = DictionaryService::search(query, g_selectedFilterId, 80);
+    }
     SendMessageW(g_results, WM_SETREDRAW, FALSE, 0);
     SendMessageW(g_results, LB_RESETCONTENT, 0, 0);
     for (size_t i = 0; i < g_hits.size(); ++i)
@@ -495,8 +577,14 @@ void syncModeVisibility() {
 
     ShowWindow(g_search, lShow);
     ShowWindow(g_clearBtn, lShow);
+    if (g_showingManager) {
+        ShowWindow(g_tabRecent, SW_HIDE);
+        ShowWindow(g_tabFavorites, SW_HIDE);
+        ShowWindow(g_clearRecentBtn, SW_HIDE);
+    }
     ShowWindow(g_results, lShow);
     ShowWindow(g_defHeader, lShow);
+    ShowWindow(g_favoriteBtn, lShow);
     ShowWindow(g_copyDefBtn, lShow);
     ShowWindow(g_speakBtn, (!g_showingManager && !g_speakText.empty()) ? SW_SHOW : SW_HIDE);
     ShowWindow(g_defView, lShow);
@@ -514,7 +602,7 @@ void syncModeVisibility() {
     SetWindowTextW(g_mgrBtn, g_showingManager ? L"Tra cứu" : L"Bộ từ điển");
     SetWindowTextW(g_footerRight, g_showingManager
         ? L"Space Chọn · Hỗ trợ StarDict .zip/.ifo · Esc Đóng"
-        : L"\u2191\u2193 Chọn từ · Ctrl+P Phát âm · Enter Chép nghĩa · Esc Đóng");
+        : L"\u2191\u2193 Chọn · Ctrl+D Lưu · Ctrl+P Phát âm · Enter Chép · Esc Đóng");
 
     rebuildFilterStrip();
     if (g_showingManager) {
@@ -576,6 +664,16 @@ void runImportFileDialog() {
     DictionaryService::importLocalPath(fileBuf, g_window, kMsgImportDone);
 }
 
+void toggleFavoriteCurrentWord() {
+    if (g_showingManager || g_currentHeadword.empty())
+        return;
+    recordCurrentWordImmediately();
+    bool nowFav = DictionaryService::toggleFavoriteWord(g_currentHeadword);
+    updateFavoriteButton();
+    if (g_search && GetWindowTextLengthW(g_search) == 0 && g_showingFavoritesTab && !nowFav)
+        reloadSearch(false);
+}
+
 LRESULT CALLBACK searchSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_KEYDOWN) {
         if (wParam == VK_DOWN || wParam == VK_UP) {
@@ -594,11 +692,16 @@ LRESULT CALLBACK searchSubclassProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM l
             return 0;
         }
         if (wParam == VK_RETURN) {
+            recordCurrentWordImmediately();
             copyDefinitionToClipboard();
             return 0;
         }
         if (wParam == 'P' && (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
             speakCurrentWord();
+            return 0;
+        }
+        if (wParam == 'D' && (GetKeyState(VK_CONTROL) & 0x8000) && !(GetKeyState(VK_SHIFT) & 0x8000) && !(GetKeyState(VK_MENU) & 0x8000)) {
+            toggleFavoriteCurrentWord();
             return 0;
         }
     }
@@ -663,19 +766,19 @@ void paintOwnerDrawCatalog(DRAWITEMSTRUCT* dis) {
     // Checkbox / Switch glyph in first 36 px
     std::wstring mark = item.installed ? (item.enabled ? L"[B\u1EADt]" : L"[T\u1EAFt]") : (g_checkedIds.count(item.dictId) ? L"[\u2713]" : L"[ ]");
     RECT mrc = {rc.left + px(8), rc.top + px(10), rc.left + px(52), rc.top + px(34)};
-    SetTextColor(dc, item.installed ? (item.enabled ? RGB(20, 145, 70) : c.secondaryText) : c.text);
+    SetTextColor(dc, item.installed ? (item.enabled ? c.successText : c.secondaryText) : c.text);
     SelectObject(dc, g_boldFont);
     DrawTextW(dc, mark.c_str(), -1, &mrc, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
 
     // Badge
     RECT brc = {rc.left + px(56), rc.top + px(10), rc.left + px(114), rc.top + px(32)};
-    SetTextColor(dc, item.priority <= 30 ? RGB(0, 102, 204) : c.secondaryText);
+    SetTextColor(dc, item.priority <= 30 ? c.accentText : c.secondaryText);
     SelectObject(dc, g_smallFont);
     DrawTextW(dc, item.badge.c_str(), -1, &brc, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 
     // Status on right
     RECT sr = {rc.right - px(160), rc.top + px(10), rc.right - px(12), rc.top + px(32)};
-    SetTextColor(dc, item.errorText.empty() ? c.secondaryText : RGB(210, 45, 45));
+    SetTextColor(dc, item.errorText.empty() ? c.secondaryText : c.errorText);
     DrawTextW(dc, item.statusText.c_str(), -1, &sr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 
     // Title
@@ -687,7 +790,7 @@ void paintOwnerDrawCatalog(DRAWITEMSTRUCT* dis) {
 
     // Second line: description / progress / error
     RECT dr = {rc.left + px(56), rc.top + px(36), rc.right - px(12), rc.bottom - px(6)};
-    SetTextColor(dc, item.errorText.empty() ? c.secondaryText : RGB(210, 45, 45));
+    SetTextColor(dc, item.errorText.empty() ? c.secondaryText : c.errorText);
     SelectObject(dc, g_smallFont);
     std::wstring sub = !item.errorText.empty()
         ? item.errorText
@@ -760,6 +863,11 @@ LRESULT CALLBACK windowProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam)
         } else if (wParam == kTimerCopyReset) {
             KillTimer(window, kTimerCopyReset);
             SetWindowTextW(g_copyDefBtn, L"Sao chép nghĩa");
+        } else if (wParam == kTimerRecordHistory) {
+            KillTimer(window, kTimerRecordHistory);
+            if (!g_pendingHistoryWord.empty() && g_pendingHistoryWord == g_currentHeadword)
+                DictionaryService::recordLookupWord(g_pendingHistoryWord);
+            g_pendingHistoryWord.clear();
         }
         return 0;
     case kMsgServiceUpdated:
@@ -785,12 +893,31 @@ LRESULT CALLBACK windowProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam)
         return 0;
     }
     case WM_SHOWWINDOW:
-        if (!wParam)
+        if (!wParam) {
+            KillTimer(window, kTimerRecordHistory);
+            g_pendingHistoryWord.clear();
             WordSpeaker::stop();    // the window is hidden by Esc, the close button or losing the focus: stop reading
+        }
         break;
     case WM_ACTIVATE:
         if (LOWORD(wParam) == WA_INACTIVE && !g_openingDialog) {
             ShowWindow(window, SW_HIDE);
+        }
+        return 0;
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        if (FeatureTheme::isThemeChangeMessage(msg, lParam)) {
+            FeatureTheme::Colors c = FeatureTheme::colors();
+            if (g_bgBrush) DeleteObject(g_bgBrush);
+            if (g_fieldBrush) DeleteObject(g_fieldBrush);
+            g_bgBrush = CreateSolidBrush(c.background);
+            g_fieldBrush = CreateSolidBrush(c.field);
+            FeatureTheme::applyWindowTheme(window);
+            if (g_useRichEdit && g_defView)
+                SendMessageW(g_defView, EM_SETBKGNDCOLOR, 0, (LPARAM)c.field);
+            if (!g_showingManager && g_results)
+                displayHit((int)SendMessageW(g_results, LB_GETCURSEL, 0, 0));
+            RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
         }
         return 0;
     case WM_CLOSE:
@@ -822,10 +949,23 @@ LRESULT CALLBACK windowProc(HWND window, UINT msg, WPARAM wParam, LPARAM lParam)
             setMode(true);
         } else if (id == kIdResults && code == LBN_SELCHANGE) {
             displayHit((int)SendMessageW(g_results, LB_GETCURSEL, 0, 0));
+            recordCurrentWordImmediately();
         } else if (id == kIdCopyDef) {
+            recordCurrentWordImmediately();
             copyDefinitionToClipboard();
         } else if (id == kIdSpeak) {
             speakCurrentWord();
+        } else if (id == kIdFavorite) {
+            toggleFavoriteCurrentWord();
+        } else if (id == kIdTabRecent) {
+            g_showingFavoritesTab = false;
+            reloadSearch(true);
+        } else if (id == kIdTabFavorites) {
+            g_showingFavoritesTab = true;
+            reloadSearch(true);
+        } else if (id == kIdClearRecent) {
+            DictionaryService::clearRecentWords();
+            reloadSearch(true);
         } else if (id >= kIdFilterFirst && id < kIdFilterFirst + (int)g_filterIds.size()) {
             g_selectedFilterId = g_filterIds[(size_t)(id - kIdFilterFirst)];
             rebuildFilterStrip();
@@ -910,6 +1050,7 @@ void ensureCreated() {
     g_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kClassName, L"Từ điển VOpenKey AI",
                                WS_POPUP, 0, 0, w, h, NULL, NULL, GetModuleHandleW(NULL), NULL);
     if (!g_window) return;
+    FeatureTheme::applyWindowTheme(g_window);
     FeatureWindows::registerDialog(g_window);
     DictionaryService::registerNotifyWindow(g_window, kMsgServiceUpdated);
 
@@ -924,15 +1065,24 @@ void ensureCreated() {
     int bodyTop = px(80);
     int bodyH = h - bodyTop - px(34);
     int leftW = px(kLeftColAt96);
+    g_tabRecent = makeCtrl(L"BUTTON", L"Gần đây", BS_PUSHBUTTON | WS_TABSTOP, px(12), bodyTop, px(74), px(24), kIdTabRecent);
+    g_tabFavorites = makeCtrl(L"BUTTON", L"Đã lưu", BS_PUSHBUTTON | WS_TABSTOP, px(90), bodyTop, px(68), px(24), kIdTabFavorites);
+    g_clearRecentBtn = makeCtrl(L"BUTTON", L"Xóa lịch sử", BS_PUSHBUTTON | WS_TABSTOP, px(12) + leftW - px(84), bodyTop, px(84), px(24), kIdClearRecent);
+    SendMessageW(g_clearRecentBtn, WM_SETFONT, (WPARAM)g_smallFont, TRUE);
+    ShowWindow(g_tabRecent, SW_HIDE);
+    ShowWindow(g_tabFavorites, SW_HIDE);
+    ShowWindow(g_clearRecentBtn, SW_HIDE);
+
     g_results = makeCtrl(L"LISTBOX", L"", LBS_OWNERDRAWFIXED | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP,
                          px(12), bodyTop, leftW, bodyH, kIdResults);
     int rx = leftW + px(22);
     int rw = w - rx - px(12);
-    g_defHeader = makeCtrl(L"STATIC", L"", SS_LEFT | SS_NOPREFIX, rx, bodyTop + px(4), rw - px(136) - px(92), px(20), 0);
+    g_defHeader = makeCtrl(L"STATIC", L"", SS_LEFT | SS_NOPREFIX, rx, bodyTop + px(4), rw - px(136) - px(92) - px(78), px(20), 0);
     g_copyDefBtn = makeCtrl(L"BUTTON", L"Sao chép nghĩa", BS_PUSHBUTTON | WS_TABSTOP, rx + rw - px(130), bodyTop, px(130), px(24), kIdCopyDef);
     // shown only for an English word (see updateSpeaker), left of the copy button
-    g_speakBtn = makeCtrl(L"BUTTON", L"Phát âm", BS_PUSHBUTTON | WS_TABSTOP, rx + rw - px(130) - px(6) - px(84), bodyTop, px(84), px(24), kIdSpeak);
+    g_speakBtn = makeCtrl(L"BUTTON", L"Phát âm", BS_PUSHBUTTON | WS_TABSTOP, rx + rw - px(130) - px(6) - px(78), bodyTop, px(78), px(24), kIdSpeak);
     ShowWindow(g_speakBtn, SW_HIDE);
+    g_favoriteBtn = makeCtrl(L"BUTTON", L"\u2606 Lưu", BS_PUSHBUTTON | WS_TABSTOP, rx + rw - px(130) - px(6) - px(78) - px(6) - px(72), bodyTop, px(72), px(24), kIdFavorite);
     g_emptyBtn = makeCtrl(L"BUTTON", L"Mở Bộ từ điển", BS_PUSHBUTTON | WS_TABSTOP, rx + px(120), bodyTop + px(140), px(150), px(30), kIdEmptyBtn);
 
     if (!g_richEditDll)

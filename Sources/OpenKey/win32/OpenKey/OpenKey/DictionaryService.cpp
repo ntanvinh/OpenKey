@@ -8,6 +8,7 @@
 #include "FeatureStorage.h"
 #include "../../../engine/MiniJson.h"
 #include <winhttp.h>
+#include <ctime>
 #include <map>
 #include <set>
 
@@ -54,6 +55,7 @@ std::map<std::string, InstalledEntry> g_installed;
 std::map<std::string, std::wstring> g_lastErrors;
 std::map<std::string, ActiveJob*> g_activeJobs;
 vdict::DictEngine g_engine;
+vdict::DictUserState g_userState;
 
 HWND g_notifyHwnd = NULL;
 UINT g_notifyMsg = 0;
@@ -95,6 +97,20 @@ std::wstring stateFilePath() {
     return dictFolder() + L"\\state.json";
 }
 
+std::wstring userStateFilePath() {
+    return dictFolder() + L"\\dictionary-state.json";
+}
+
+void persistUserStateLocked() {
+    FeatureStorage::writeFile(userStateFilePath(), g_userState.toJson());
+}
+
+void loadUserStateLocked() {
+    std::string text;
+    if (FeatureStorage::readFile(userStateFilePath(), text))
+        g_userState.loadFromJson(text);
+}
+
 void persistStateLocked() {
     vjson::Value root = vjson::Value::object();
     root.set("version", vjson::Value::number(1));
@@ -118,6 +134,7 @@ void persistStateLocked() {
 }
 
 void loadStateLocked() {
+    loadUserStateLocked();
     g_installed.clear();
     std::string text = FeatureStorage::readFile(stateFilePath());
     vjson::Value root;
@@ -721,6 +738,90 @@ std::vector<vdict::DefinitionSection> loadDefinitions(const vdict::SearchItem& i
     std::vector<vdict::DefinitionSection> res = g_engine.loadDefinitions(item, filterDictId);
     LeaveCriticalSection(&g_engineLock);
     return res;
+}
+
+std::vector<std::string> recentWords() {
+    start();
+    std::vector<std::string> out;
+    EnterCriticalSection(&g_stateLock);
+    const std::vector<vdict::UserWordEntry>& list = g_userState.recent();
+    out.reserve(list.size());
+    for (size_t i = 0; i < list.size(); ++i)
+        out.push_back(list[i].headword);
+    LeaveCriticalSection(&g_stateLock);
+    return out;
+}
+
+std::vector<std::string> favoriteWords() {
+    start();
+    std::vector<std::string> out;
+    EnterCriticalSection(&g_stateLock);
+    const std::vector<vdict::UserWordEntry>& list = g_userState.favorites();
+    out.reserve(list.size());
+    for (size_t i = 0; i < list.size(); ++i)
+        out.push_back(list[i].headword);
+    LeaveCriticalSection(&g_stateLock);
+    return out;
+}
+
+bool isFavoriteWord(const std::string& word) {
+    start();
+    EnterCriticalSection(&g_stateLock);
+    bool fav = g_userState.isFavorite(word);
+    LeaveCriticalSection(&g_stateLock);
+    return fav;
+}
+
+bool toggleFavoriteWord(const std::string& word) {
+    start();
+    EnterCriticalSection(&g_stateLock);
+    bool nowFav = g_userState.toggleFavorite(word, (double)time(NULL));
+    persistUserStateLocked();
+    LeaveCriticalSection(&g_stateLock);
+    return nowFav;
+}
+
+void recordLookupWord(const std::string& word) {
+    start();
+    EnterCriticalSection(&g_stateLock);
+    if (g_userState.recordLookup(word, (double)time(NULL)))
+        persistUserStateLocked();
+    LeaveCriticalSection(&g_stateLock);
+}
+
+void clearRecentWords() {
+    start();
+    EnterCriticalSection(&g_stateLock);
+    g_userState.clearRecent();
+    persistUserStateLocked();
+    LeaveCriticalSection(&g_stateLock);
+}
+
+std::vector<vdict::SearchItem> lookupWords(const std::vector<std::string>& words,
+                                           const std::string& filterDictId) {
+    start();
+    std::vector<vdict::SearchItem> out;
+    EnterCriticalSection(&g_engineLock);
+    for (size_t i = 0; i < words.size(); ++i) {
+        if (words[i].empty()) continue;
+        std::string lower = vdict::lowercaseUtf8(words[i]);
+        std::vector<vdict::SearchItem> found = g_engine.search(words[i], filterDictId, 5);
+        if (found.empty() && !filterDictId.empty())
+            found = g_engine.search(words[i], "", 5);
+        const vdict::SearchItem* matched = NULL;
+        for (size_t k = 0; k < found.size(); ++k) {
+            if (vdict::lowercaseUtf8(found[k].headword) == lower) {
+                matched = &found[k];
+                break;
+            }
+        }
+        if (!matched && !found.empty() && found[0].isExact)
+            matched = &found[0];
+        if (matched)
+            out.push_back(*matched);
+    }
+    LeaveCriticalSection(&g_engineLock);
+    return out;
 }
 
 } // namespace DictionaryService

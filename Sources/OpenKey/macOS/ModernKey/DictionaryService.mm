@@ -13,6 +13,7 @@ NSNotificationName const VOKDictionaryDidChangeNotification = @"VOKDictionaryDid
 
 static NSString* const kHotKeyDefaultsKey = @"DictionaryHotKey";
 static NSString* const kStateFileName = @"state.json";
+static NSString* const kUserStateFileName = @"dictionary-state.json";
 
 static BOOL DictionaryAddressAllowed(NSURL* url) {
     NSString* scheme = url.scheme.lowercaseString;
@@ -153,6 +154,7 @@ static NSString* SafeUTF8String(const std::string& s) {
     dispatch_queue_t _searchQueue;
     id _engineLock;
     vdict::DictEngine _engine;
+    vdict::DictUserState _userState;
 
     std::vector<vdict::CatalogEntry> _catalog;
     NSMutableDictionary<NSString*, NSMutableDictionary*>* _installedMeta; // dictId -> state dict
@@ -246,7 +248,28 @@ static NSString* SafeUTF8String(const std::string& s) {
     return [_directory URLByAppendingPathComponent:kStateFileName];
 }
 
+-(NSURL*)userStateFileURL {
+    return [_directory URLByAppendingPathComponent:kUserStateFileName];
+}
+
+-(void)loadUserState {
+    NSData* data = [NSData dataWithContentsOfURL:[self userStateFileURL]];
+    if (data.length == 0)
+        return;
+    std::string text((const char*)data.bytes, data.length);
+    @synchronized (_engineLock) {
+        _userState.loadFromJson(text);
+    }
+}
+
+-(void)persistUserStateLocked {
+    std::string json = _userState.toJson();
+    NSData* data = [NSData dataWithBytes:json.data() length:json.size()];
+    [data writeToURL:[self userStateFileURL] atomically:YES];
+}
+
 -(void)loadStateAndReloadEngine {
+    [self loadUserState];
     NSData* data = [NSData dataWithContentsOfURL:[self stateFileURL]];
     if (data.length > 0) {
         id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
@@ -810,6 +833,88 @@ didFinishDownloadingToURL:(NSURL*)location {
             if (completion) completion(importedItem, nil);
         });
     });
+}
+
+#pragma mark - Recent History & Favorites
+
+-(NSArray<NSString*>*)recentWords {
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    @synchronized (_engineLock) {
+        const std::vector<vdict::UserWordEntry>& list = _userState.recent();
+        for (size_t i = 0; i < list.size(); ++i)
+            [out addObject:SafeUTF8String(list[i].headword)];
+    }
+    return out;
+}
+
+-(NSArray<NSString*>*)favoriteWords {
+    NSMutableArray<NSString*>* out = [NSMutableArray array];
+    @synchronized (_engineLock) {
+        const std::vector<vdict::UserWordEntry>& list = _userState.favorites();
+        for (size_t i = 0; i < list.size(); ++i)
+            [out addObject:SafeUTF8String(list[i].headword)];
+    }
+    return out;
+}
+
+-(BOOL)isFavoriteWord:(NSString*)word {
+    if (word.length == 0) return NO;
+    @synchronized (_engineLock) {
+        return _userState.isFavorite(word.UTF8String) ? YES : NO;
+    }
+}
+
+-(BOOL)toggleFavoriteWord:(NSString*)word {
+    if (word.length == 0) return NO;
+    BOOL nowFav = NO;
+    @synchronized (_engineLock) {
+        nowFav = _userState.toggleFavorite(word.UTF8String, [[NSDate date] timeIntervalSince1970]) ? YES : NO;
+        [self persistUserStateLocked];
+    }
+    return nowFav;
+}
+
+-(void)recordLookupWord:(NSString*)word {
+    if (word.length == 0) return;
+    @synchronized (_engineLock) {
+        if (_userState.recordLookup(word.UTF8String, [[NSDate date] timeIntervalSince1970]))
+            [self persistUserStateLocked];
+    }
+}
+
+-(void)clearRecentWords {
+    @synchronized (_engineLock) {
+        _userState.clearRecent();
+        [self persistUserStateLocked];
+    }
+}
+
+-(NSArray<VOKDictionarySearchHit*>*)hitsForWords:(NSArray<NSString*>*)words
+                                    filterDictId:(nullable NSString*)filterDictId {
+    NSMutableArray<VOKDictionarySearchHit*>* out = [NSMutableArray arrayWithCapacity:words.count];
+    std::string fid = filterDictId.length > 0 ? filterDictId.UTF8String : "";
+    @synchronized (_engineLock) {
+        for (NSString* w in words) {
+            if (w.length == 0) continue;
+            std::string utf8 = w.UTF8String;
+            std::string lower = vdict::lowercaseUtf8(utf8);
+            std::vector<vdict::SearchItem> found = _engine.search(utf8, fid, 5);
+            if (found.empty() && !fid.empty())
+                found = _engine.search(utf8, "", 5);
+            const vdict::SearchItem* matched = NULL;
+            for (size_t i = 0; i < found.size(); ++i) {
+                if (vdict::lowercaseUtf8(found[i].headword) == lower) {
+                    matched = &found[i];
+                    break;
+                }
+            }
+            if (!matched && !found.empty() && found[0].isExact)
+                matched = &found[0];
+            if (matched)
+                [out addObject:[[VOKDictionarySearchHit alloc] initWithSearchItem:*matched]];
+        }
+    }
+    return out;
 }
 
 @end

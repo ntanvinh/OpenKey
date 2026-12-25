@@ -16,12 +16,15 @@
 #import "AIAssistant.h"
 #import "AIAgentCLI.h"
 #import "AIPresets.h"
+#import "AIPresetManager.h"
+#import "AIPresetStore.h"
 #import "AIProgress.h"
 #import "AILightbox.h"
 #import "AIKeychain.h"
 #import "AISettings.h"
 #import "AIOllamaRuntime.h"
 #import "SnippetInserter.h"
+#import <objc/runtime.h>
 
 static int failures = 0;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { printf("FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); failures++; } } while (0)
@@ -78,12 +81,20 @@ static int gPastes;
 -(BOOL)writeObjects:(NSArray<id<NSPasteboardWriting>>*)objects { return NO; }
 @end
 
+//the file of the pinned conversions and of the user's own: never the one of whoever runs the test
+static NSURL* PresetFile(void) {
+    return [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:
+                                   [NSString stringWithFormat:@"vok-presets-test-%d/ai-presets-user.json", getpid()]]];
+}
+
 static AIAssistant* MakeAssistant(NSPasteboard* board) {
     SnippetInserter* inserter = [[SnippetInserter alloc] init];
     inserter.pasteboard = board;
     inserter.restoreDelay = 0.05;
     inserter.pasteCommand = ^{ gPastes++; gPasted = [board stringForType:NSPasteboardTypeString]; gPastedImage = [board dataForType:NSPasteboardTypePNG]; };
-    return [[AIAssistant alloc] initWithInserter:inserter];
+    AIAssistant* assistant = [[AIAssistant alloc] initWithInserter:inserter];
+    assistant.presetStore = [[AIPresetStore alloc] initWithFileURL:PresetFile()];
+    return assistant;
 }
 
 static void WaitForState(AIAssistant* assistant, AIAssistantState state) {
@@ -431,6 +442,210 @@ static void TestPresets(AIAssistant* assistant) {
     for (NSButton* button in assistant.presetButtons)
         CHECK(button.state == NSControlStateValueOff);
     [assistant hideAssistant];
+}
+
+//Counts the menus of the right button of the mouse that would open, and keeps them from being shown: a menu without items is not
+@interface MenuCounter : NSObject <NSMenuDelegate>
+@property (nonatomic) int opened;
+@end
+@implementation MenuCounter
+-(void)menuNeedsUpdate:(NSMenu*)menu { self.opened++; [menu removeAllItems]; }
+@end
+
+static NSArray<NSString*>* Titles(NSArray<NSButton*>* buttons) { return [buttons valueForKey:@"title"]; }
+
+static void SnapshotOfView(NSView* view, NSString* name) {
+    const char* folder = getenv("VOK_SNAPSHOT_DIR");
+    if (folder == NULL || folder[0] == 0)
+        return;
+    for (NSAppearanceName look in @[NSAppearanceNameAqua, NSAppearanceNameDarkAqua]) {
+        view.window.appearance = [NSAppearance appearanceNamed:look];
+        [view layoutSubtreeIfNeeded];
+        NSBitmapImageRep* rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view.effectiveAppearance performAsCurrentDrawingAppearance:^{
+            [NSGraphicsContext saveGraphicsState];
+            [NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+            [[NSColor windowBackgroundColor] setFill];
+            NSRectFill(view.bounds);
+            [NSGraphicsContext restoreGraphicsState];
+            [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+        }];
+        NSString* file = [NSString stringWithFormat:@"%@-%@.png", name, look == NSAppearanceNameAqua ? @"light" : @"dark"];
+        [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:[@(folder) stringByAppendingPathComponent:file] atomically:YES];
+    }
+    view.window.appearance = nil;
+}
+
+//Pinning, the user's own conversions, the sheet that manages them, and the file they are kept in
+static void TestUserPresets(NSPasteboard* board) {
+    printf("-- pinned and own conversions\n");
+    NSFileManager* fm = [NSFileManager defaultManager];
+    [fm removeItemAtURL:[PresetFile() URLByDeletingLastPathComponent] error:nil];
+    UseServer(@"normal");
+    AIAssistant* assistant = MakeAssistant(board);
+    assistant.offscreenForTesting = YES;
+    AIPresetStore* store = assistant.presetStore;
+    [assistant presentWithSelection:nil application:nil];
+
+    //nothing pinned, nothing written: the four tabs as before, and the button to begin with; no file is made
+    CHECK(assistant.presetGroupControl.segmentCount == 4 && assistant.favoriteButtons.count == 0 && [assistant.selectedPresetGroup isEqualToString:@"tone"]);
+    CHECK(assistant.customizeButton != nil && !assistant.customizeButton.isHiddenOrHasHiddenAncestor && assistant.customizeButton.isEnabled);
+    CHECK(![fm fileExistsAtPath:PresetFile().path]);
+    Snapshot(assistant, @"ai-user-presets-none", NO);
+
+    //the right button of the mouse works on a conversion that is off (the box is empty when the window opens)
+    NSButton* polite = assistant.presetButtons[1];
+    CHECK(!polite.isEnabled && polite.menu.numberOfItems == 1 && [polite.menu.itemArray[0].title isEqualToString:@"Ghim vào Yêu thích"]);
+    NSMenu* original = polite.menu;
+    MenuCounter* counter = [[MenuCounter alloc] init];
+    polite.menu = [original copy];
+    polite.menu.delegate = counter;
+    NSPoint middle = [polite convertPoint:NSMakePoint(NSMidX(polite.bounds), NSMidY(polite.bounds)) toView:nil];
+    [assistant.panel sendEvent:[NSEvent mouseEventWithType:NSEventTypeRightMouseDown location:middle modifierFlags:0 timestamp:0
+                                              windowNumber:assistant.panel.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1]];
+    CHECK(counter.opened >= 1);
+    polite.menu = original;
+
+    //pinning: the tab comes first, the one that was open stays open, and the window still fits its content
+    CGFloat height = assistant.panel.frame.size.height;
+    [NSApp sendAction:original.itemArray[0].action to:original.itemArray[0].target from:original.itemArray[0]];
+    CHECK(assistant.presetGroupControl.segmentCount == 5 && [[assistant.presetGroupControl labelForSegment:0] isEqualToString:@"Yêu thích"]);
+    CHECK([assistant.selectedPresetGroup isEqualToString:@"tone"] && [Titles(assistant.favoriteButtons) isEqualToArray:@[@"Lịch sự"]]);
+    CHECK([assistant.statusLabel.stringValue containsString:@"Đã ghim “Lịch sự”"]);
+    CHECK([assistant.presetButtons[1].menu.itemArray[0].title isEqualToString:@"Bỏ ghim"] && assistant.presetButtons.count == 25);
+    CHECK(fabs(assistant.panel.frame.size.height - height) < 1);
+    [assistant selectPresetGroupWithIdentifier:@"occasion"];
+    height = assistant.panel.frame.size.height;
+    [assistant selectPresetGroupWithIdentifier:VOKFavoritePresetGroup];
+    CHECK(assistant.panel.frame.size.height < height - 10);                         //one row instead of two
+    CHECK(!assistant.favoriteButtons[0].isHiddenOrHasHiddenAncestor && assistant.presetButtons[1].isHiddenOrHasHiddenAncestor);
+    CHECK(([[fm attributesOfItemAtPath:PresetFile().path error:nil][NSFilePosixPermissions] intValue] & 0777) == 0600);
+
+    //conversions of the user: in the tab as soon as they have a title and an instruction
+    NSString* japanese = [store addPresetWithTitle:@"Dịch Nhật" summary:@"" instruction:@"Dịch sang tiếng Nhật."];
+    NSString* draft = [store addPresetWithTitle:@"Chưa xong" summary:@"" instruction:@" "];
+    [assistant rebuildPresetStrip];
+    CHECK([Titles(assistant.favoriteButtons) isEqualToArray:(@[@"Lịch sự", @"Dịch Nhật"])]);
+    CHECK([store presetWithIdentifier:draft] == nil && store.entries.count == 3);
+
+    //one click asks with the words of the user in the same frame as a ready-made one; the tab stays, both buttons of a pinned one are lit
+    [assistant.inputView insertText:@"xin chao" replacementRange:NSMakeRange(NSNotFound, 0)];
+    CHECK(assistant.favoriteButtons[1].isEnabled);
+    [assistant.favoriteButtons[1] performClick:nil];
+    WaitForState(assistant, AIAssistantStateDone);
+    NSString* sent = LastRequest()[@"body"][@"messages"][1][@"content"];
+    CHECK([sent hasPrefix:@"Dịch sang tiếng Nhật.\n\nChỉ trả về nội dung đã viết"] && [sent hasSuffix:@":\nxin chao"]);
+    CHECK([assistant.activePreset.identifier isEqualToString:japanese] && [assistant.selectedPresetGroup isEqualToString:VOKFavoritePresetGroup]);
+    CHECK(assistant.favoriteButtons[1].state == NSControlStateValueOn);
+    [assistant.favoriteButtons[0] performClick:nil];
+    WaitForState(assistant, AIAssistantStateDone);
+    CHECK([assistant.selectedPresetGroup isEqualToString:VOKFavoritePresetGroup]);
+    CHECK(assistant.favoriteButtons[0].state == NSControlStateValueOn && assistant.presetButtons[1].state == NSControlStateValueOn);
+
+    //an instruction that was changed is what "Tạo lại" asks
+    [assistant applyPresetWithIdentifier:japanese];
+    WaitForState(assistant, AIAssistantStateDone);
+    [store updatePreset:japanese title:@"Dịch Nhật" summary:@"" instruction:@"Dịch sang tiếng Hàn."];
+    [assistant rebuildPresetStrip];
+    [assistant ask];
+    WaitForState(assistant, AIAssistantStateDone);
+    CHECK([[LastRequest()[@"body"][@"messages"][1][@"content"] description] hasPrefix:@"Dịch sang tiếng Hàn."]);
+
+    //the sheet (never shown here, as it would take the keyboard): the list in the order of the tab, the form of the selected one
+    AIPresetManager* manager = [[AIPresetManager alloc] initWithStore:store];
+    CHECK(manager.table.numberOfRows == 3 && manager.table.selectedRow == 0 && [manager.titleField.stringValue isEqualToString:@"Lịch sự"]);
+    CHECK(!manager.titleField.isEnabled && !manager.instructionView.isEditable && !manager.removeButton.isEnabled);     //ready-made: not to be changed
+    CHECK(manager.pinCheckbox.state == NSControlStateValueOn && !manager.upButton.isEnabled && !manager.downButton.isEnabled);
+    SnapshotOfView(manager.window.contentView, @"ai-preset-manager-ready-made");
+    [manager.table selectRowIndexes:[NSIndexSet indexSetWithIndex:1] byExtendingSelection:NO];
+    CHECK([manager.titleField.stringValue isEqualToString:@"Dịch Nhật"] && manager.titleField.isEnabled && manager.removeButton.isEnabled);
+    CHECK(manager.pinCheckbox.state == NSControlStateValueOff && !manager.upButton.isEnabled && !manager.downButton.isEnabled);
+    [manager.pinCheckbox performClick:nil];
+    CHECK([store isPinned:japanese] && manager.upButton.isEnabled && !manager.downButton.isEnabled);
+    [manager.upButton performClick:nil];
+    CHECK([Titles((id)store.favorites) isEqualToArray:(@[@"Dịch Nhật", @"Lịch sự"])] && manager.table.selectedRow == 0 && manager.downButton.isEnabled);
+    SnapshotOfView(manager.window.contentView, @"ai-preset-manager-own");
+
+    //writing one: every key is kept, the selection does not move
+    [manager.addButton performClick:nil];
+    CHECK(manager.table.numberOfRows == 4 && manager.table.selectedRow == 3 && [manager.titleField.stringValue isEqualToString:@"Kiểu mới"]);
+    [manager.titleField setStringValue:@"Commit message"];
+    [manager.summaryField setStringValue:@"Viết commit message tiếng Anh"];
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSControlTextDidChangeNotification object:manager.titleField];
+    CHECK(store.favorites.count == 2);                                               //no instruction yet
+    [manager.instructionView insertText:@"Viết commit message." replacementRange:NSMakeRange(NSNotFound, 0)];
+    CHECK([Titles((id)store.favorites) isEqualToArray:(@[@"Dịch Nhật", @"Lịch sự", @"Commit message"])] && manager.table.selectedRow == 3);
+    CHECK([store.favorites[2].summary isEqualToString:@"Viết commit message tiếng Anh"] && [store.favorites[2].instruction isEqualToString:@"Viết commit message."]);
+
+    //deleting one that is pinned takes it out of the pinned ones; the active one that is deleted applies no more
+    [manager.table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
+    [manager removeSelectedPreset];
+    CHECK(![store isPinned:japanese] && ![store isCustom:japanese] && [manager.titleField.stringValue isEqualToString:@"Lịch sự"]);
+    [assistant rebuildPresetStrip];
+    CHECK(assistant.activePreset == nil && [Titles(assistant.favoriteButtons) isEqualToArray:(@[@"Lịch sự", @"Commit message"])]);
+
+    //read back by the next start of the application
+    [store flush];
+    AIPresetStore* again = [[AIPresetStore alloc] initWithFileURL:PresetFile()];
+    CHECK([Titles((id)again.entries) isEqualToArray:Titles((id)store.entries)] && [again isPinned:@"polite"]);
+    NSDictionary* file = [NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfURL:PresetFile()] options:0 error:nil];
+    CHECK([file[@"pinnedIds"] isEqualToArray:@[@"polite"]] && [file[@"customPresets"] count] == 2);
+
+    //many, with a title that is far too long: everything is inside the width of the window, up to ten can be pinned
+    [store addPresetWithTitle:@"Một tiêu đề rất dài mà không nút bấm nào của cửa sổ này có thể chứa hết được trên một dòng" summary:@"" instruction:@"x"];
+    for (AIPreset* preset in [AIPresets all])
+        [store pin:preset.identifier];
+    [assistant rebuildPresetStrip];
+    [assistant selectPresetGroupWithIdentifier:VOKFavoritePresetGroup];
+    [assistant.panel.contentView layoutSubtreeIfNeeded];
+    CHECK(!store.canPinMore && assistant.favoriteButtons.count == 12);
+    CHECK(!assistant.presetButtons[24].menu.itemArray[0].isEnabled && [assistant.presetButtons[24].menu.itemArray[0].title containsString:@"đã đủ 10"]);
+    CHECK([assistant.presetButtons[1].menu.itemArray[0].title isEqualToString:@"Bỏ ghim"] && assistant.presetButtons[1].menu.itemArray[0].isEnabled);
+    NSView* strip = assistant.favoriteButtons[0].superview.superview.superview;
+    for (NSButton* button in assistant.favoriteButtons) {
+        NSRect frame = [button.superview convertRect:[button alignmentRectForFrame:button.frame] toView:strip];
+        CHECK(NSMaxX(frame) <= strip.bounds.size.width + 0.5 && NSMinX(frame) >= -0.5 && frame.size.width >= MIN(button.intrinsicContentSize.width, 220) - 0.5);
+    }
+    NSRect tabs = [assistant.customizeButton.superview convertRect:assistant.customizeButton.frame toView:strip];
+    CHECK(NSMaxX(tabs) <= strip.bounds.size.width + 4 && assistant.customizeButton.frame.size.width >= assistant.customizeButton.intrinsicContentSize.width - 0.5);
+    CHECK(assistant.panel.frame.size.height < 620);
+    Snapshot(assistant, @"ai-user-presets-many", NO);
+    Snapshot(assistant, @"ai-user-presets-many", YES);
+
+    //the last one gone: the tab goes, and the first of the others is shown
+    for (AIPreset* preset in store.entries)
+        [store isCustom:preset.identifier] ? [store removePreset:preset.identifier] : [store unpin:preset.identifier];
+    [assistant rebuildPresetStrip];
+    CHECK(assistant.presetGroupControl.segmentCount == 4 && [assistant.selectedPresetGroup isEqualToString:@"tone"] && !assistant.presetButtons[0].isHiddenOrHasHiddenAncestor);
+    manager = [[AIPresetManager alloc] initWithStore:store];
+    CHECK(manager.table.numberOfRows == 0 && manager.addButton.isEnabled && !manager.removeButton.isEnabled);
+    SnapshotOfView(manager.window.contentView, @"ai-preset-manager-empty");
+
+    //the button opens the sheet on the window, which stays though the keyboard leaves it and nothing is in the box; ⎋ closes the sheet, and what was
+    //written is in the tab. The sheet is transparent here and cannot take the keyboard.
+    class_replaceMethod(NSClassFromString(@"AIPresetPanel"), @selector(canBecomeKeyWindow), imp_implementationWithBlock(^BOOL(id me) { return NO; }), "c@:");
+    assistant.inputView.string = @"";
+    [assistant hideAssistant];
+    [assistant presentWithSelection:nil application:nil];
+    assistant.panel.alphaValue = 0;
+    [assistant.customizeButton sendAction:assistant.customizeButton.action to:assistant.customizeButton.target];
+    NSWindow* sheet = assistant.panel.attachedSheet;
+    CHECK(sheet != nil && sheet.alphaValue == 0);
+    [(id<NSWindowDelegate>)assistant windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:assistant.panel]];
+    CHECK(assistant.panel.visible);
+    [store addPresetWithTitle:@"Tóm tắt" summary:@"" instruction:@"Tóm tắt thành gạch đầu dòng."];
+    [sheet cancelOperation:nil];
+    CHECK(SpinUntil(^BOOL { return assistant.panel.attachedSheet == nil && assistant.favoriteButtons.count == 1; }, 5));
+    CHECK(assistant.panel.visible && [Titles(assistant.favoriteButtons) isEqualToArray:@[@"Tóm tắt"]]);
+    [(id<NSWindowDelegate>)assistant windowDidResignKey:[NSNotification notificationWithName:NSWindowDidResignKeyNotification object:assistant.panel]];
+    CHECK(!assistant.panel.visible);                                                 //as before: nothing to lose, a click elsewhere closes the window
+
+    //a file that is broken: the ready-made ones are all there, and the file is kept under another name
+    [@"{\"pinnedIds\": [\"fix\"" writeToURL:PresetFile() atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    AIPresetStore* broken = [[AIPresetStore alloc] initWithFileURL:PresetFile()];
+    CHECK(broken.favorites.count == 0 && [broken presetWithIdentifier:@"fix"] != nil && ![fm fileExistsAtPath:PresetFile().path]);
+    CHECK([[fm contentsOfDirectoryAtPath:[PresetFile() URLByDeletingLastPathComponent].path error:nil].firstObject hasPrefix:@"ai-presets-user-unreadable-"]);
+    [fm removeItemAtURL:[PresetFile() URLByDeletingLastPathComponent] error:nil];
 }
 
 //The sizes of the pictures: the list, the request for a picture, what part of a picture is kept when it is cut to a size, and the picture that
@@ -1425,6 +1640,7 @@ int main(int argc, char** argv) {
             TestPresetsFileMatches();
             TestImageSizes();
             TestPresets(assistant);
+            TestUserPresets(board);
             [[NSUserDefaults standardUserDefaults] removePersistentDomainForName:[NSProcessInfo processInfo].processName];
             printf(failures ? "\n%d FAILURES\n" : "ALL OK\n", failures);
             return failures ? 1 : 0;
@@ -1435,6 +1651,7 @@ int main(int argc, char** argv) {
         TestPresetsFileMatches();
         TestImageSizes();
         TestPresets(assistant);
+        TestUserPresets(board);
         TestUsingTheAnswer(assistant, board);
         TestStopping(assistant);
         TestFailures(assistant);

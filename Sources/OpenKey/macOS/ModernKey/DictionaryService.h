@@ -117,6 +117,15 @@ typedef NS_ENUM(NSInteger, VOKDictionaryBlockKind) {
 -(NSArray<VOKDictionaryDefinition*>*)definitionsForHit:(VOKDictionarySearchHit*)hit
                                           filterDictId:(nullable NSString*)filterDictId;
 
+-(NSArray<NSString*>*)recentWords;
+-(NSArray<NSString*>*)favoriteWords;
+-(BOOL)isFavoriteWord:(NSString*)word;
+-(BOOL)toggleFavoriteWord:(NSString*)word;
+-(void)recordLookupWord:(NSString*)word;
+-(void)clearRecentWords;
+-(NSArray<VOKDictionarySearchHit*>*)hitsForWords:(NSArray<NSString*>*)words
+                                    filterDictId:(nullable NSString*)filterDictId;
+
 @end
 
 NS_ASSUME_NONNULL_END

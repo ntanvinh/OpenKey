@@ -538,12 +538,14 @@ static NSString* Stars(NSInteger value) {
     if (model == nil || _setup.running)
         return;
     NSAlert* alert = [[NSAlert alloc] init];
+    alert.alertStyle = NSAlertStyleWarning;
     alert.messageText = [NSString stringWithFormat:@"Xóa model %@ khỏi máy?", model.name];
     alert.informativeText = [NSString stringWithFormat:@"Giải phóng %@ ổ đĩa. Bạn có thể cài lại bất cứ lúc nào (phải tải lại).", VOKAIFormatBytes(model.bytes)];
-    [alert addButtonWithTitle:@"Xóa"];
     [alert addButtonWithTitle:@"Hủy"];
+    NSButton* removeButton = [alert addButtonWithTitle:@"Xóa"];
+    removeButton.hasDestructiveAction = YES;
     [alert beginSheetModalForWindow:_window completionHandler:^(NSModalResponse response) {
-        if (response != NSAlertFirstButtonReturn)
+        if (response != NSAlertSecondButtonReturn)
             return;
         self->_installButton.enabled = NO;
         self->_removeButton.enabled = NO;

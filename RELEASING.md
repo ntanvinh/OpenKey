@@ -53,9 +53,10 @@ Chạy bộ test (không dùng mạng, không cài gì ngoài thư mục tạm):
 
 ## Build Windows thử trên máy Mac này
 
-Không build trực tiếp được: dự án là Visual Studio (`v143`, Win32 API, file `.rc`). Có ba cách:
+Không build trực tiếp được: dự án là Visual Studio (`v143`, Win32 API, file `.rc`). Có bốn cách:
 
-- **GitHub Actions** (đã cấu hình, không cần máy Windows): workflow `MSBuild` tự build mỗi lần push lên `master` và đính kết quả vào lần chạy (artifact `OpenKey`). Chạy thử một nhánh bằng `gh workflow run msbuild.yml --ref <nhánh>`.
+- **PC Linux `pc-mint` qua SSH** (không cần GitHub, khoảng một phút): `scripts/build-windows-remote.sh` build đúng các file đang có trong thư mục bằng llvm-mingw và tạo `dist/windows-trial/VOpenKey-x.y.z-Windows-TRIAL.zip`. Đây là **bản thử**: trình biên dịch khác với bản phát hành, cần Windows 10 trở lên, chưa thử gõ trên Windows thật, và `release.sh` không dùng nó. Bản phát hành vẫn build trên GitHub (repo public nên không tốn quota); cách này chỉ là **dự phòng** khi GitHub không chạy được Actions, và phải gõ thử trên Windows thật trước khi đưa cho người dùng (quyết định của chủ dự án, 2026-12-24).
+- **GitHub Actions** (đã cấu hình, không cần máy Windows): workflow `Windows build` chỉ chạy khi gọi tay, kết quả đính vào lần chạy (artifact `OpenKey-x64`, `OpenKey-x86`): `gh workflow run windows-build.yml --ref <nhánh>`.
 - **Máy Windows thật** (qua RDP hoặc SSH): cài Visual Studio 2022 Build Tools (thành phần "Desktop development with C++"), rồi `msbuild Sources\OpenKey\win32\OpenKey -p:Configuration=Release -p:Platform=x64` (và `x86`). File ra ở `Release\` và `x64\Release\`.
 - **Máy ảo Windows trên Mac** (Parallels/UTM, Windows 11 ARM): cùng cách với máy Windows thật; Visual Studio trên ARM vẫn build được x86/x64.
 

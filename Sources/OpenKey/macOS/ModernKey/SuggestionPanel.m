@@ -135,6 +135,8 @@ static NSImage* BarMask(void) {
     id _mouseMonitor;
     NSTimer* _hoverTimer;
     BOOL _faded;
+    BOOL _previewing;
+    BOOL _previewHoverAlpha;
 }
 
 +(NSInteger)transparencyPercent {
@@ -173,6 +175,10 @@ static NSImage* BarMask(void) {
 }
 
 -(void)transparencyChanged:(NSNotification*)notification {
+    if (_previewing) {
+        self.alphaValue = _previewHoverAlpha ? self.hoverAlpha : self.preferredAlpha;
+        return;
+    }
     self.alphaValue = _faded ? self.hoverAlpha : self.preferredAlpha;
 }
 
@@ -300,6 +306,7 @@ static NSImage* BarMask(void) {
 }
 
 -(void)orderOut:(id)sender {
+    _previewing = NO;
     [self stopWatchingPointer];
     [super orderOut:sender];
 }
@@ -310,6 +317,7 @@ static NSImage* BarMask(void) {
 }
 
 -(void)show {
+    _previewing = NO;
     [self startWatchingPointer];
     if (self.visible) {
         [self updateFadeForPointer]; //the bar may have moved or grown under a resting pointer
@@ -350,6 +358,18 @@ static NSImage* BarMask(void) {
 
 -(void)showNearPoint:(NSPoint)point {
     [self showBelowRect:NSMakeRect(point.x, point.y - 22, 0, 22)];
+}
+
+-(void)showPreviewBelowRect:(NSRect)line hoverAlpha:(BOOL)useHoverAlpha {
+    [self stopWatchingPointer];
+    _previewing = YES;
+    _previewHoverAlpha = useHoverAlpha;
+    NSRect visible = [self screenContaining:line.origin].visibleFrame;
+    NSPoint origin = [SuggestionPanel originForBarOfSize:self.frame.size line:line visibleFrame:visible];
+    if (!NSEqualPoints(origin, self.frame.origin))
+        [self setFrameOrigin:origin];
+    self.alphaValue = useHoverAlpha ? self.hoverAlpha : self.preferredAlpha;
+    [self orderFrontRegardless];
 }
 
 @end

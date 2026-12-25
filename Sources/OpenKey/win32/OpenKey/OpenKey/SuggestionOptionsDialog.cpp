@@ -4,6 +4,7 @@
 //
 #include "stdafx.h"
 #include "SuggestionOptionsDialog.h"
+#include "SuggestionBar.h"
 #include "SuggestionController.h"
 #include "FeatureTheme.h"
 #include "FeatureWindows.h"
@@ -21,6 +22,7 @@ namespace {
 namespace appearance = vsuggest::appearance;
 
 const wchar_t kClassName[] = L"VOpenKeyAISuggestionOptions";
+const UINT_PTR kTimerHidePreview = 1;
 
 enum {
     kIdSlider = 401,
@@ -230,6 +232,18 @@ void sliderMoved(HWND slider) {
         //only the number: the slider that is being dragged is not set again under the hand of the user
         SetWindowTextW(g_hoverValue, percent(vSuggestHoverTransparency).c_str());
     }
+    RECT anchor;
+    if (GetWindowRect(slider, &anchor)) {
+        int pct = (slider == g_slider) ? vSuggestTransparency : vSuggestHoverTransparency;
+        SuggestionBar::showPreview(anchor, (BYTE)appearance::alphaForTransparency(pct));
+        SetTimer(g_window, kTimerHidePreview, 1500, NULL);
+    }
+}
+
+void stopPreview() {
+    if (g_window)
+        KillTimer(g_window, kTimerHidePreview);
+    SuggestionBar::hidePreview();
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -254,6 +268,10 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         SetBkColor((HDC)wParam, theme.field);
         return (LRESULT)g_fieldBrush;
     }
+    case WM_TIMER:
+        if (wParam == kTimerHidePreview)
+            stopPreview();
+        return 0;
     case WM_HSCROLL:
         if ((HWND)lParam == g_slider || (HWND)lParam == g_hoverSlider)
             sliderMoved((HWND)lParam);
@@ -273,14 +291,29 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
         } else if (id == kIdDefaults) {
             restoreDefaults();
         } else if (id == kIdClose || id == IDCANCEL) {
+            stopPreview();
             ShowWindow(window, SW_HIDE);
         }
         return 0;
     }
+    case WM_SETTINGCHANGE:
+    case WM_THEMECHANGED:
+        if (FeatureTheme::isThemeChangeMessage(message, lParam)) {
+            FeatureTheme::Colors theme = FeatureTheme::colors();
+            if (g_backgroundBrush) DeleteObject(g_backgroundBrush);
+            if (g_fieldBrush) DeleteObject(g_fieldBrush);
+            g_backgroundBrush = CreateSolidBrush(theme.background);
+            g_fieldBrush = CreateSolidBrush(theme.field);
+            FeatureTheme::applyWindowTheme(window);
+            RedrawWindow(window, NULL, NULL, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+        }
+        return 0;
     case WM_CLOSE:
+        stopPreview();
         ShowWindow(window, SW_HIDE);
         return 0;
     case WM_DESTROY:
+        stopPreview();
         FeatureWindows::unregisterDialog(window);
         g_window = NULL;
         return 0;
@@ -316,6 +349,7 @@ bool create() {
                                NULL, NULL, instance, NULL);
     if (!g_window)
         return false;
+    FeatureTheme::applyWindowTheme(g_window);
     FeatureWindows::registerDialog(g_window);
     build();
     return true;

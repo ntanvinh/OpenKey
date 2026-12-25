@@ -25,6 +25,7 @@ run snippet_store_test snippet_store_test.cpp ../SnippetStore.cpp ../SnippetSear
 run minijson_test minijson_test.cpp ../MiniJson.cpp
 run macro_presets_test macro_presets_test.cpp ../MacroPresets.cpp
 run ai_presets_test ai_presets_test.cpp ../AIPresets.cpp ../MiniJson.cpp
+run ai_user_presets_test ai_user_presets_test.cpp ../AIUserPresets.cpp ../AIPresets.cpp ../MiniJson.cpp
 run donation_info_test donation_info_test.cpp ../MiniJson.cpp
 run ai_protocol_test ai_protocol_test.cpp ../AIProtocol.cpp ../MiniJson.cpp
 run ai_agent_test ai_agent_test.cpp ../AIAgent.cpp ../AIProtocol.cpp ../MiniJson.cpp
