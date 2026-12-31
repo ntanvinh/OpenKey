@@ -26,7 +26,7 @@ for cc in x86_64-w64-mingw32-g++ i686-w64-mingw32-g++; do
         [ -f "$f" ] || f="$DIR/$f"
         out=$($cc -std=c++14 -fsyntax-only -DUNICODE -D_UNICODE -DWIN32 -D_WINDOWS -D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -D_WIN32_IE=0x0A00 -finput-charset=UTF-8 \
               -Wall -Wno-unknown-pragmas -Wno-sign-compare -Wno-unused-variable -Wno-conversion-null -I"$DIR" "$f" 2>&1)
-        if [ $? -ne 0 ] || echo "$out" | grep -q "warning:"; then
+        if [ $? -ne 0 ] || grep -q "warning:" <<< "$out"; then
             echo "== $cc $f"; echo "$out" | head -40; status=1
         fi
     done

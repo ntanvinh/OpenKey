@@ -75,7 +75,7 @@ program OpenKeyUpdate i686 OpenKeyUpdate.exe
 # --- what came out -------------------------------------------------------------------------------------------------
 check() { # <name> <machine>
     local exe="$OUT/$1" dlls
-    llvm-readobj --file-headers "$exe" | grep -q "$2" || fail "$1 is not for $2"
+    grep -q "$2" <<< "$(llvm-readobj --file-headers "$exe")" || fail "$1 is not for $2"
     llvm-readobj --coff-resources "$exe" > "$WORK/res.txt"
     grep -q 'Type: MANIFEST' "$WORK/res.txt" || fail "$1 has no manifest"
     dlls="$(llvm-readobj --coff-imports "$exe" | sed -n 's/^ *Name: //p' | sort -fu)"

@@ -159,6 +159,7 @@ if [ "$ANNOUNCE_ONLY" = 1 ]; then
 fi
 
 # --- checks, before anything is changed -----------------------------------------------------------------------------
+python3 "$ROOT/scripts/check-shell-pipes.py" >&2 || die "a script has a pipe that fails at random, see above"
 # an SF Symbol newer than the oldest macOS the app runs on shows nothing there, and no compiler sees it
 python3 "$ROOT/scripts/check-sf-symbols.py" >&2 || die "an SF Symbol is missing on the oldest macOS the app supports, see above"
 if [ "$PUBLISH" = 1 ] && [ "$NOTARIZE" = 0 ] && [ "${ALLOW_UNNOTARIZED:-0}" != 1 ]; then
@@ -264,8 +265,8 @@ if [ "$SKIP_BUILD" = 0 ]; then
     say "Checking the signature"
     codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | sed 's/^/    /' >&2
     SIGNING="$(codesign -dv --verbose=4 "$APP" 2>&1)"
-    echo "$SIGNING" | grep -q "flags=.*runtime" || die "the app is not signed with the hardened runtime, Apple would refuse to notarize it"
-    echo "$SIGNING" | grep -q "Timestamp=" || die "the signature has no secure timestamp, Apple would refuse to notarize it"
+    grep -q "flags=.*runtime" <<< "$SIGNING" || die "the app is not signed with the hardened runtime, Apple would refuse to notarize it"
+    grep -q "Timestamp=" <<< "$SIGNING" || die "the signature has no secure timestamp, Apple would refuse to notarize it"
     echo "    architectures: $(lipo -archs "$APP/Contents/MacOS/$DISPLAY_NAME")" >&2
     echo "    identity:      $(echo "$SIGNING" | sed -n 's/^Authority=\(Developer ID Application.*\)$/\1/p' | head -1)" >&2
 
@@ -278,7 +279,7 @@ if [ "$SKIP_BUILD" = 0 ]; then
             echo "$result" >&2; die "notarization failed"
         fi
         echo "$result" | sed 's/^/    /' >&2
-        if ! echo "$result" | grep -q "status: Accepted"; then
+        if ! grep -q "status: Accepted" <<< "$result"; then
             local id; id="$(echo "$result" | sed -n 's/^ *id: //p' | head -1)"
             [ -n "$id" ] && xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" >&2
             die "Apple did not accept $(basename "$file")"
@@ -328,17 +329,28 @@ if [ "$SKIP_BUILD" = 0 ]; then
 fi
 
 # --- GitHub release ---------------------------------------------------------------------------------------------------
+# The names are read whole before they are searched. "gh ... | grep -q" under pipefail answers "not there" for a file that is there: grep
+# leaves at the first match, gh dies of SIGPIPE on its next line and the pipeline fails (3.7.38 stopped on this; 9 of 100 calls).
+release_has() { # <tag> <file name pattern>
+    local names
+    names="$(gh release view "$1" --repo "$REPO" --json assets --jq '.assets[].name')" || return 1
+    grep -q "$2" <<< "$names"
+}
+# The id of a run of the workflow that has not finished, or nothing (also when GitHub could not be asked: the caller asks again).
+pending_run() { # <workflow file>
+    gh run list --repo "$REPO" --workflow "$1" --json databaseId,status \
+        --jq '[.[] | select(.status != "completed") | .databaseId][0] // empty' 2>/dev/null || true
+}
 wait_for_windows() { # <tag> <commit>
-    local tag="$1" sha="$2" run="" i status conclusion url
-    if gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -q "^$APP_NAME-.*-Windows.zip$"; then
+    local tag="$1" sha="$2" run="" i status conclusion url zip="^$APP_NAME-.*-Windows.zip$"
+    if release_has "$tag" "$zip" 2>/dev/null; then
         say "The Windows version is already on the release"
         return 0
     fi
 
     say "Waiting for GitHub Actions to build the Windows version (a few minutes)"
     for i in $(seq 1 4); do
-        run="$(gh run list --repo "$REPO" --workflow release-windows.yml --json databaseId,status \
-               --jq ".[] | select(.status != \"completed\") | .databaseId" 2>/dev/null | head -1)"
+        run="$(pending_run release-windows.yml)"
         [ -n "$run" ] && break
         sleep 5
     done
@@ -353,8 +365,7 @@ wait_for_windows() { # <tag> <commit>
         fi
         for i in $(seq 1 12); do
             sleep 5
-            run="$(gh run list --repo "$REPO" --workflow release-windows.yml --json databaseId,status \
-                   --jq ".[] | select(.status != \"completed\") | .databaseId" 2>/dev/null | head -1)"
+            run="$(pending_run release-windows.yml)"
             [ -n "$run" ] && break
         done
     fi
@@ -373,7 +384,12 @@ wait_for_windows() { # <tag> <commit>
     [ "$conclusion" = success ] || die "the Windows build ended with '$conclusion': $url
 The macOS release is online (the Mac app updates itself from it) and version.json was not changed, so the Windows app is not offered the update yet.
 After fixing it: gh workflow run release-windows.yml --repo $REPO -f tag=$tag   then   scripts/release.sh --announce"
-    gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' | grep -q "^$APP_NAME-.*-Windows.zip$" \
+    # asked a few times: one failed request or a list that is a moment behind the upload must not stop a finished release
+    for i in $(seq 1 6); do
+        release_has "$tag" "$zip" && break
+        sleep 5
+    done
+    release_has "$tag" "$zip" \
         || die "the Windows build succeeded but its zip is not on the release $tag: $url"
     say "The Windows version is on the release"
 }
@@ -382,15 +398,14 @@ After fixing it: gh workflow run release-windows.yml --repo $REPO -f tag=$tag   
 # never stops the release of the others.
 wait_for_linux() { # <tag>
     local tag="$1" run="" i later="gh workflow run release-linux.yml --repo $REPO -f tag=$1"
-    linux_is_there() { gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -q "^$APP_NAME-.*-linux-amd64.deb$"; }
-    linux_run() { gh run list --repo "$REPO" --workflow release-linux.yml --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null | head -1; }
+    linux_is_there() { release_has "$tag" "^$APP_NAME-.*-linux-amd64.deb$" 2>/dev/null; }
     if linux_is_there; then say "The Linux package is already on the release"; return 0; fi
     say "Waiting for GitHub Actions to build the Linux package (a few minutes)"
-    run="$(linux_run)"
+    run="$(pending_run release-linux.yml)"
     if [ -z "$run" ] && gh workflow run release-linux.yml --repo "$REPO" -f "tag=$tag" >&2; then
         for i in $(seq 1 12); do
             sleep 5
-            run="$(linux_run)"
+            run="$(pending_run release-linux.yml)"
             [ -n "$run" ] && break
         done
     fi

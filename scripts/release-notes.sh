@@ -62,7 +62,7 @@ notes_unreleased() {
         [ -f "$file" ] || continue
         v="$(basename "$file" .md)"
         [ "$v" != "$skip" ] || continue
-        printf '%s\n' "$tags" | grep -Fxq "$prefix$v" && continue
+        grep -Fxq "$prefix$v" <<< "$tags" && continue
         if [ -n "$newest" ]; then
             top="$(printf '%s\n%s\n' "$newest" "$v" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)"
             [ "$top" = "$v" ] || continue

@@ -34,7 +34,7 @@ project_build()   { local v; v="$(pbx_values CURRENT_PROJECT_VERSION)"; [ "$(ech
 rc_version()      { sed -n 's/^ FILEVERSION \([0-9]*\),\([0-9]*\),\([0-9]*\),\([0-9]*\).*/\1.\2.\3 \4/p' "$RC" | head -1; }
 json_field()      { /usr/bin/python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d[sys.argv[2]][sys.argv[3]])' "$JSON" "$1" "$2"; }
 
-valid_version() { echo "$1" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; }
+valid_version() { grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$1"; }
 win_code() { local IFS=.; set -- $1; echo $(( $1 + $2 * 256 + $3 * 65536 )); }
 
 # a.b.c > d.e.f ?  (0 when the first is newer, 1 otherwise; equal is "not newer")
@@ -113,7 +113,7 @@ add_changelog_entry() { # <version> <build>
     total="$(printf '%s\n' "$notes" | grep -c . || true)"
     if [ "${total:-0}" -gt 30 ]; then
         count=$((total - 30))
-        notes="$(printf '%s\n' "$notes" | head -30)"$'\n'"- ... và $count thay đổi khác."
+        notes="$(sed -n '1,30p' <<< "$notes")"$'\n'"- ... và $count thay đổi khác."
     fi
     [ -n "$notes" ] || notes="- Cập nhật phiên bản."
     local entry; entry="$(printf '##### VOpenKey %s (build %s): (%s)\n%s\n' "$v" "$b" "$(date +%d/%m/%Y)" "$notes")"
