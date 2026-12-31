@@ -1,6 +1,10 @@
 # OpenKey Change Log
 
-##### VOpenKey 3.7.38 (build 116): (25/12/2026)
+##### VOpenKey 3.7.38 (build 116): (31/12/2026)
+- feat(linux): VOpenKey AI for Linux: an IBus input method with the tools of the desktop versions, a .deb for Ubuntu 24.04 and later (Linux Mint 22), released with every version
+- feat(linux): install the AI that runs on the computer (Ollama and a model) from Settings > AI, and an MCP server (vopenkey --mcp)
+- fix(convert): the code table converter keeps capital letters with marks ("Đường Ấn" became "đường ấn") and converts the last letter right, on every platform
+- fix(windows): the offline dictionary and the import of settings compile again
 - feat(mcp): bundle the VOpenKey AI MCP server in the macOS app
 - feat(ai): Settings > AI lists only the AI programs (Codex, Claude Code, Antigravity) installed on this computer; with none, it offers the services and the AI that runs on the computer (macOS and Windows)
 - feat(ai): pin favourite AI conversions and write your own (tab "Yêu thích", button "Tuỳ chỉnh…"), on macOS and Windows

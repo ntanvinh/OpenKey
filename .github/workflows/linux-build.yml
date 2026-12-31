@@ -1,0 +1,39 @@
+name: Linux build
+
+# Builds the Linux app, runs its end-to-end tests (Sources/OpenKey/linux/tests, each in a container of its own) and tries the package.
+# The release itself is made by release-linux.yml.
+
+# Started only by hand (Run workflow): it runs on GitHub-hosted runners, so a push or a pull request never starts it.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: The container of the tests
+        run: docker build -t vopenkey-linux-test Sources/OpenKey/linux/tests
+      - name: Build the package
+        run: |
+          mkdir -p build/linux out
+          docker run --rm -v "$PWD:/src:ro" -v "$PWD/build/linux:/build" -v "$PWD/out:/out" vopenkey-linux-test /src/scripts/build-linux.sh /out /build
+      - name: The package installs, types and is removed
+        run: docker run --rm --init --shm-size 512m -v "$PWD:/src:ro" -v "$PWD/out:/out:ro" vopenkey-linux-test bash -c '/src/Sources/OpenKey/linux/tests/test-package.sh /out/*.deb'
+      - name: End-to-end tests
+        run: |
+          status=0
+          for test in $(cd Sources/OpenKey/linux/tests && ls test_*.py); do # one at a time: the runner is small
+            Sources/OpenKey/linux/tests/run-e2e.sh vopenkey-linux-test build/linux shots "$test" || status=1
+          done
+          exit $status
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux
+          path: |
+            out
+            shots

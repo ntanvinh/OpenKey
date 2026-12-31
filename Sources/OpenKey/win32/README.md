@@ -92,7 +92,7 @@ VOpenKey AI tự hỏi GitHub (file `version.json` của nhánh `master`) xem c�
 Trải qua nhiều lần cập nhật và phát triển, ngày 31/07/2019, OpenKey cho macOS được mọi người biết đến qua trang tinhte.vn  
 - Với nhiều ý kiến đóng góp từ cộng đồng, OpenKey cho macOS phát triển tới phiên bản 1.5 đã đầy đủ các tính năng của một bộ gõ chuẩn, tiện lợi.  
 - Ngày 19/09/2019 tác giả đã "port" OpenKey cho hệ điều hành Windows, phát triển song song với phiên bản cho macOS.  
-- Phiên bản OpenKey cho Linux vẫn đang âm thầm phát triển, vì Linux có hệ thống GUI phức tạp, API "lạ" nên đòi hỏi thời gian nhiều hơn cho việc phát triển.
+- Bản cho Linux: xem [Sources/OpenKey/linux/README.md](../linux/README.md).
 
 ## Mã nguồn
 - Mã nguồn cho Windows được build thành công với Microsoft Visual Studio 2017 trở lên (workflow `windows-build.yml` build x86 và x64 bằng Visual Studio 2022).

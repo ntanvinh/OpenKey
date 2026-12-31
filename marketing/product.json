@@ -8,7 +8,8 @@
   "kind": "desktop",
   "platforms": [
     "macOS",
-    "Windows"
+    "Windows",
+    "Linux"
   ],
   "sortOrder": 999,
   "ids": {},
@@ -18,7 +19,7 @@
     "website": "#",
     "macos": "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey.dmg",
     "windows": "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-Windows.zip",
-    "linux": "#",
+    "linux": "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-linux-amd64.deb",
     "privacyPolicy": "/privacy"
   },
   "locales": {
@@ -43,6 +44,11 @@
     {
       "name": "OpenKey",
       "path": "Sources/OpenKey/win32/OpenKey",
+      "kind": "desktop"
+    },
+    {
+      "name": "OpenKey",
+      "path": "Sources/OpenKey/linux",
       "kind": "desktop"
     }
   ]

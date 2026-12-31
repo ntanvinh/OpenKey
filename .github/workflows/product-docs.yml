@@ -1,6 +1,6 @@
 name: Product docs
 
-# README, positioning, the product.json files and the Windows README must agree that the app ships for macOS and Windows
+# README, positioning, the product.json files and the README of each platform must agree that the app ships for macOS, Windows and Linux
 # (see CLAUDE.md). Only this check was kept from the old msbuild.yml: its Windows build duplicated windows-build.yml and ran
 # on every push, which used Windows runner minutes for nothing (GitHub paused Actions on this fork for its usage, 2026-12).
 

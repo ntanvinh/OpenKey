@@ -1,0 +1,38 @@
+.TH VOPENKEY 1 "" "VOpenKey AI" "User Commands"
+.SH NAME
+vopenkey \- Vietnamese input method with suggestions, a dictionary and AI
+.SH SYNOPSIS
+.B vopenkey
+.RI [ command ]
+.SH DESCRIPTION
+Without a command the control panel opens. One program runs in a session: started again, it hands the command to the first one.
+A key of the desktop can be given any of these commands, which is how the windows are opened from anywhere under Wayland.
+.SH COMMANDS
+.TP
+.B \-\-settings, \-\-features, \-\-ai\-settings, \-\-macro
+open the control panel, the suggestions and tools, the AI settings, the abbreviations
+.TP
+.B \-\-snippets, \-\-case, \-\-dictionary, \-\-ai
+open the snippets, the case list for the selected text, the dictionary, the AI assistant
+.TP
+.B \-\-convert, \-\-quick\-convert
+open the code table converter, convert the clipboard
+.TP
+.B \-\-switch
+switch between Vietnamese and English
+.TP
+.B \-\-donate, \-\-about, \-\-quit, \-\-version
+donate, about, end the program, print the version
+.TP
+.B \-\-mcp
+speak the Model Context Protocol on the standard input and output: an AI program sees how VOpenKey AI is set and changes the safe settings.
+For Claude Code:
+.B claude mcp add vopenkey_ai \-\- vopenkey \-\-mcp
+.SH FILES
+.I ~/.config/VOpenKey/settings.ini
+the settings
+.br
+.I ~/.local/share/VOpenKey
+snippets, learned words, dictionaries, and Ollama when it was installed from the AI settings
+.SH SEE ALSO
+.BR ibus\-setup (1)

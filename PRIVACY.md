@@ -2,7 +2,7 @@
 
 *English first, Tiếng Việt bên dưới.*
 
-Effective date: 22 October 2026 · Developer: LSSoft · Contact: <https://lssoft.io.vn/en/contact>
+Effective date: 31 December 2026 · Developer: LSSoft · Contact: <https://lssoft.io.vn/en/contact>
 
 ## English
 
@@ -10,13 +10,13 @@ Effective date: 22 October 2026 · Developer: LSSoft · Contact: <https://lssoft
 
 ### What the app reads
 
-- **Keystrokes.** To type Vietnamese the app watches keyboard events (macOS: the Accessibility and Input Monitoring permissions; Windows: a keyboard hook). They are handled in memory on your computer and are not sent anywhere. macOS hides keys typed in password fields from apps like this one.
+- **Keystrokes.** To type Vietnamese the app watches keyboard events (macOS: the Accessibility and Input Monitoring permissions; Windows: a keyboard hook; Linux: the IBus input method system hands them over). They are handled in memory on your computer and are not sent anywhere. macOS hides keys typed in password fields from apps like this one.
 - **Text near the cursor and the selected text.** On macOS the app reads the selection, and a few characters around the cursor, through Accessibility. It does this to place the suggestion bar, to show the case bar and, when you open the AI assistant, to fill its box. Nothing is stored or sent by this alone. The AI assistant never reads a password field.
 - **Clipboard.** When Accessibility cannot give the selection, the assistant presses ⌘C, reads the clipboard and puts your previous clipboard back. Inserting a snippet and the case bar also use the clipboard briefly and restore it.
 
 ### What is stored on your computer
 
-- **Settings and abbreviations** (macOS: the app's preferences; Windows: the registry key `HKCU\SOFTWARE\TuyenMai\OpenKey`).
+- **Settings and abbreviations** (macOS: the app's preferences; Windows: the registry key `HKCU\SOFTWARE\TuyenMai\OpenKey`; Linux: `~/.config/VOpenKey/settings.ini`). On Linux, snippets, learned words and API keys work as described here with other places: `~/.local/share/VOpenKey` for the files, the system keyring for the keys.
 - **Words you have learned** (macOS, setting *Học từ cách gõ của bạn*, on by default): `~/Library/Application Support/VOpenKey/learned.txt` keeps lowercase words and short word sequences you type, with how often, only on this Mac, readable only by you. Terminal apps are left out by default. *Settings → Dữ liệu đã học → Xóa…* forgets everything; you can also delete the file.
 - **API keys you enter for the AI assistant:** in the macOS Keychain of this Mac, never in a file.
 - **Updates:** a downloaded update waits in `~/Library/Application Support/VOpenKey/Updates` until you restart the app.
@@ -36,8 +36,9 @@ The assistant's box is cleared when you close it. LSSoft has no server for this 
 
 - **Update check (macOS, on by default, can be turned off in Settings).** At launch and every 6 hours the app asks GitHub for the newest release of the project (`api.github.com`, and `github.com` as a fallback). GitHub sees what any web request shows, such as your IP address; the app adds no identifier and sends none of your text. The app downloads a new version from the project's GitHub release by itself unless you turn automatic installation off, and installs it only if it is signed with the developer's own Developer ID certificate.
 - **Update check (Windows, off by default).** If you turn it on, the app reads `version.json` from the project's GitHub repository, and downloads the new version from its GitHub release only when you confirm.
-- **Local AI setup (macOS, only when you press the button).** The app downloads the Ollama installer from GitHub; Ollama then downloads the model you choose from its own registry.
-- **Donate window (macOS and Windows).** The QR code is made on your computer (on Windows it is a picture inside the program) and the app sends nothing when it shows it. "Mở PayPal" opens the project's PayPal page in your browser. "Tôi đã ủng hộ" is only a setting on this computer that hides the Donate menu item; the app does not check any payment and tells nobody.
+- **Update check (Linux, on by default, can be turned off in the control panel).** At launch and every few hours the app asks GitHub for the newest release, tells you when there is one, and opens the download page when you say so. It downloads nothing by itself.
+- **Local AI setup (macOS and Linux, only when you press the button).** The app downloads the Ollama installer from GitHub; Ollama then downloads the model you choose from its own registry.
+- **Donate window (macOS, Windows and Linux).** The QR code is made on your computer (on Windows and Linux it is a picture inside the program) and the app sends nothing when it shows it. "Mở PayPal" opens the project's PayPal page in your browser. "Tôi đã ủng hộ" is only a setting on this computer that hides the Donate menu item; the app does not check any payment and tells nobody.
 - Links you click (the releases page, a provider's API-key page, the About links) open in your browser.
 
 ### What we do not do
@@ -60,13 +61,13 @@ If the app changes how it handles data, this page is updated with a new date. Qu
 
 ### App đọc những gì
 
-- **Phím bạn gõ.** Để gõ tiếng Việt, app theo dõi sự kiện bàn phím (macOS: quyền Trợ năng và Giám sát đầu vào; Windows: một hook bàn phím). Chúng chỉ được xử lý trong bộ nhớ trên máy bạn và không được gửi đi. macOS giấu các phím gõ trong ô mật khẩu khỏi những app như thế này.
+- **Phím bạn gõ.** Để gõ tiếng Việt, app theo dõi sự kiện bàn phím (macOS: quyền Trợ năng và Giám sát đầu vào; Windows: một hook bàn phím; Linux: hệ thống bộ gõ IBus chuyển tới app). Chúng chỉ được xử lý trong bộ nhớ trên máy bạn và không được gửi đi. macOS giấu các phím gõ trong ô mật khẩu khỏi những app như thế này.
 - **Chữ gần con trỏ và chữ đang chọn.** Trên macOS, app đọc phần chữ đang chọn và vài ký tự quanh con trỏ qua Trợ năng, để đặt thanh gợi ý, hiện thanh đổi chữ hoa/thường và điền sẵn vào hộp của trợ lý AI khi bạn mở nó. Riêng việc đọc này không lưu và không gửi gì. Trợ lý AI không bao giờ đọc ô mật khẩu.
 - **Bộ nhớ tạm (clipboard).** Khi Trợ năng không cho lấy được phần chọn, trợ lý nhấn ⌘C, đọc clipboard rồi trả lại nội dung clipboard cũ của bạn. Việc chèn snippet và thanh đổi chữ hoa/thường cũng dùng clipboard trong chốc lát rồi khôi phục.
 
 ### Dữ liệu lưu trên máy bạn
 
-- **Cài đặt và gõ tắt** (macOS: tùy chọn của app; Windows: khóa registry `HKCU\SOFTWARE\TuyenMai\OpenKey`).
+- **Cài đặt và gõ tắt** (macOS: tùy chọn của app; Windows: khóa registry `HKCU\SOFTWARE\TuyenMai\OpenKey`; Linux: `~/.config/VOpenKey/settings.ini`). Trên Linux, snippet, từ đã học và API key hoạt động như mô tả ở đây nhưng nằm ở chỗ khác: file ở `~/.local/share/VOpenKey`, key ở kho khoá (keyring) của hệ thống.
 - **Từ đã học** (macOS, mục *Học từ cách gõ của bạn*, bật sẵn): `~/Library/Application Support/VOpenKey/learned.txt` lưu các từ và cụm từ ngắn bạn hay gõ (chữ thường) kèm số lần, chỉ trên máy này và chỉ bạn đọc được. Các ứng dụng Terminal mặc định bị bỏ qua. *Cài đặt → Dữ liệu đã học → Xóa…* sẽ quên toàn bộ; bạn cũng có thể xóa thẳng file này.
 - **API key bạn nhập cho trợ lý AI:** nằm trong Keychain của máy này, không bao giờ ở trong file.
 - **Bản cập nhật:** bản tải về nằm ở `~/Library/Application Support/VOpenKey/Updates` cho tới khi bạn khởi động lại app.
@@ -86,8 +87,9 @@ Hộp của trợ lý được xóa sạch khi bạn đóng nó. LSSoft không c
 
 - **Kiểm tra bản mới (macOS, bật sẵn, tắt được trong Cài đặt).** Khi mở app và cứ 6 giờ một lần, app hỏi GitHub về bản phát hành mới nhất của dự án (`api.github.com`, dự phòng là `github.com`). GitHub thấy những gì mọi yêu cầu web đều để lộ, như địa chỉ IP của bạn; app không thêm mã định danh nào và không gửi chữ của bạn. App tự tải bản mới từ GitHub Releases của dự án trừ khi bạn tắt cài đặt tự động, và chỉ cài khi bản đó được ký bằng chính chứng chỉ Developer ID của nhà phát triển.
 - **Kiểm tra bản mới (Windows, tắt sẵn).** Nếu bạn bật, app đọc `version.json` từ kho GitHub của dự án, và chỉ tải bản mới từ GitHub Releases khi bạn đồng ý.
-- **Cài AI chạy trên máy (macOS, chỉ khi bạn bấm nút).** App tải trình cài Ollama từ GitHub; sau đó Ollama tự tải mô hình bạn chọn từ kho của nó.
-- **Cửa sổ Ủng hộ (macOS và Windows).** Mã QR được tạo ngay trên máy bạn (trên Windows là một hình nằm sẵn trong chương trình) và app không gửi gì khi hiện nó. "Mở PayPal" mở trang PayPal của dự án trong trình duyệt. "Tôi đã ủng hộ" chỉ là một tùy chọn trên máy tính này để ẩn mục Ủng hộ khỏi menu; app không kiểm tra giao dịch nào và không báo cho ai.
+- **Kiểm tra bản mới (Linux, bật sẵn, tắt được trong bảng điều khiển).** Khi mở app rồi vài giờ một lần, app hỏi GitHub về bản phát hành mới nhất, báo cho bạn khi có, và mở trang tải về khi bạn đồng ý. App không tự tải gì.
+- **Cài AI chạy trên máy (macOS và Linux, chỉ khi bạn bấm nút).** App tải trình cài Ollama từ GitHub; sau đó Ollama tự tải mô hình bạn chọn từ kho của nó.
+- **Cửa sổ Ủng hộ (macOS, Windows và Linux).** Mã QR được tạo ngay trên máy bạn (trên Windows và Linux là một hình nằm sẵn trong chương trình) và app không gửi gì khi hiện nó. "Mở PayPal" mở trang PayPal của dự án trong trình duyệt. "Tôi đã ủng hộ" chỉ là một tùy chọn trên máy tính này để ẩn mục Ủng hộ khỏi menu; app không kiểm tra giao dịch nào và không báo cho ai.
 - Các liên kết bạn bấm (trang phát hành, trang lấy API key của nhà cung cấp, liên kết trong mục Giới thiệu) mở trong trình duyệt.
 
 ### Những điều chúng tôi không làm

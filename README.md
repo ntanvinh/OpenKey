@@ -2,8 +2,8 @@
 # VOpenKey AI
 ### [Tải bản mới nhất](https://github.com/ntanvinh/OpenKey/releases/latest)
 
-### Bộ gõ tiếng Việt nguồn mở cho macOS và Windows, phát triển bởi LSSoft, fork từ [OpenKey](https://github.com/tuyenvm/OpenKey) của Mai Vũ Tuyên.
-Bộ gõ tiếng Việt cho macOS và Windows. Trên macOS, sử dụng kỹ thuật `Backspace` để loại bỏ lỗi gạch chân khó chịu ở bộ gõ mặc định. Hoàn toàn miễn phí và là nguồn mở.
+### Bộ gõ tiếng Việt nguồn mở cho macOS, Windows và Linux, phát triển bởi LSSoft, fork từ [OpenKey](https://github.com/tuyenvm/OpenKey) của Mai Vũ Tuyên.
+Bộ gõ tiếng Việt cho macOS, Windows và Linux. Trên macOS, sử dụng kỹ thuật `Backspace` để loại bỏ lỗi gạch chân khó chịu ở bộ gõ mặc định. Hoàn toàn miễn phí và là nguồn mở.
 
 ### Mã nguồn được mở công khai, minh bạch dưới giấy phép GPL-3.0. Điều này nghĩa là bạn hoàn toàn có thể tải mã nguồn về tự build, cải tiến theo mục đích của bạn. Nếu bạn tái phân phối bản cải tiến của bạn, thì nó cũng phải là mã nguồn mở và thông báo bản gốc là OpenKey của Mai Vũ Tuyên.
 
@@ -77,6 +77,8 @@ Tải [VOpenKey.dmg](https://github.com/ntanvinh/OpenKey/releases/latest/downloa
 
 **Windows:** yêu cầu Windows Vista trở lên. Tải [VOpenKey-Windows.zip](https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-Windows.zip) (địa chỉ cố định, luôn là bản mới nhất), giải nén rồi chạy `OpenKey64.exe` (hoặc `OpenKey32.exe` cho Windows 32 bit). Tính năng riêng và cách cập nhật của bản Windows xem tại [Sources/OpenKey/win32/README.md](Sources/OpenKey/win32/README.md).
 
+**Linux:** yêu cầu Ubuntu 24.04 trở lên hoặc bản dựa trên nó (Linux Mint 22...), máy 64 bit (x86-64). Tải [VOpenKey-linux-amd64.deb](https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-linux-amd64.deb) (địa chỉ cố định, luôn là bản mới nhất) rồi chạy `sudo apt install ./VOpenKey-linux-amd64.deb`. Bản Linux là một bộ gõ của IBus; cách chọn bộ gõ, tính năng và giới hạn xem tại [Sources/OpenKey/linux/README.md](Sources/OpenKey/linux/README.md).
+
 ## Cấp quyền khi mở lần đầu:
 VOpenKey AI chỉ cần 1 quyền của macOS, **Trợ năng (Accessibility)**, để đọc phím bạn gõ và thay bằng chữ có dấu (như OpenKey gốc). Khi mở lần đầu sẽ có cửa sổ **Chào mừng đến với VOpenKey AI**: bấm công tắc **Trợ năng (Accessibility)**, rồi bật **VOpenKey AI** trong Cài đặt hệ thống. Không cần quyền Giám sát đầu vào (Input Monitoring); bản 3.7.35 trở về trước có đòi quyền này và trên macOS 12 công tắc của nó không bật được.
 
@@ -103,7 +105,7 @@ Xem [macOS_Build.md](macOS_Build.md). Tóm tắt:
 
 ## Liên kết
 - [VOpenKey AI cho Windows: tải bản mới nhất](https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-Windows.zip), chi tiết tại [Sources/OpenKey/win32/README.md](Sources/OpenKey/win32/README.md)
-- [OpenKey cho Linux (đang phát triển)](https://github.com/tuyenvm/OpenKey/tree/master/Sources/OpenKey/linux)
+- [VOpenKey AI cho Linux: tải bản mới nhất](https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-linux-amd64.deb), chi tiết tại [Sources/OpenKey/linux/README.md](Sources/OpenKey/linux/README.md)
 ## Một điều nhỏ nhoi
 Nếu VOpenKey AI giúp ích cho bạn, bạn có thể ủng hộ nhóm phát triển: menu trên thanh trạng thái > **Ủng hộ VOpenKey AI** (hoặc Cài đặt > Hệ thống > Ủng hộ; trên Windows: menu của biểu tượng khay, hoặc nút "Ủng hộ VOpenKey AI..." trong "Gợi ý, snippet và công cụ...") có mã VietQR chuyển khoản và liên kết PayPal. Bấm "Tôi đã ủng hộ" thì mục này tự ẩn khỏi menu; app không đối soát giao dịch.
 

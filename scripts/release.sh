@@ -21,6 +21,7 @@
 #                                      a release, for when the Windows build had to be repaired by hand)
 #
 #   --no-windows                       do not wait for, and do not announce, the Windows build
+#   --no-linux                         do not wait for the Linux package
 #
 # Signing uses the first "Developer ID Application" certificate in the keychain (SIGN_IDENTITY to pick another).
 #
@@ -28,11 +29,12 @@
 #   xcrun notarytool store-credentials VOpenKey-notary --apple-id <your apple id> --team-id <team id> --password <app-specific password>
 # (app-specific password: appleid.apple.com > Sign-In and Security). NOTARY_PROFILE changes the profile name.
 #
-# The Windows zip is built by .github/workflows/release-windows.yml when the release is published, see RELEASING.md.
+# The Windows zip is built by .github/workflows/release-windows.yml when the release is published, and the Linux package by release-linux.yml,
+# see RELEASING.md.
 source "$(dirname "$0")/common.sh"
 source "$(dirname "$0")/release-notes.sh"
 
-BUMP=""; NOTARIZE=0; PUBLISH=0; WINDOWS=1; ASSUME_YES=0; DRY_RUN=0; ANNOUNCE_ONLY=0
+BUMP=""; NOTARIZE=0; PUBLISH=0; WINDOWS=1; LINUX=1; ASSUME_YES=0; DRY_RUN=0; ANNOUNCE_ONLY=0
 for arg in "$@"; do
     case "$arg" in
         patch|minor|major|current) BUMP="$arg" ;;
@@ -40,6 +42,7 @@ for arg in "$@"; do
         --notarize)  NOTARIZE=1 ;;
         --publish)   PUBLISH=1 ;;
         --no-windows) WINDOWS=0 ;;
+        --no-linux)  LINUX=0 ;;
         --yes|-y)    ASSUME_YES=1 ;;
         --dry-run)   DRY_RUN=1 ;;
         --announce)  ANNOUNCE_ONLY=1 ;;
@@ -98,7 +101,7 @@ actions_problem() {
 # (the Windows app keeps offering the version it has), and "current --yes" adds the Windows zip and announces it once GitHub runs Actions again.
 skip_windows() { # <reason>
     warn "$1"
-    warn "this release goes out for macOS only, the Windows app is not offered it yet. When GitHub runs Actions again: scripts/release.sh current --yes (adds the Windows zip and announces it)"
+    warn "this release goes out for macOS only, the Windows app is not offered it yet. When GitHub runs Actions again: scripts/release.sh current --yes (adds the Windows zip and the Linux package and announces them)"
     WINDOWS=0
     WINDOWS_SKIPPED="$1"
 }
@@ -175,6 +178,7 @@ if [ "$FULL" = 1 ]; then
             || die "$WINDOWS_WORKFLOW is not committed: without it GitHub does not build the Windows version (--no-windows to skip it)"
         PROBLEM="$(actions_problem)"
         [ -z "$PROBLEM" ] || skip_windows "the Windows version cannot be built: $PROBLEM"
+        [ -z "$PROBLEM" ] || LINUX=0 # the same GitHub Actions build it
     fi
     NEXT="$("$VERSION_SH" next "$BUMP")" # a plain assignment: when version.sh refuses the version the script stops here
     read -r NEXT_VERSION NEXT_BUILD <<< "$NEXT"
@@ -204,6 +208,7 @@ if [ "$FULL" = 1 ]; then
             echo "  1. ensure $DISPLAY_NAME.app and dmg are built and present"
             echo "  2. ensure assets are uploaded to GitHub release $TAG"
             [ "$WINDOWS" = 1 ] && echo "  3. wait for or trigger GitHub Actions Windows build ($APP_NAME-*-Windows.zip)"
+            [ "$LINUX" = 1 ] && echo "     and for the Linux package ($APP_NAME-*-linux-amd64.deb)"
             echo "  4. announce version in version.json and push to master"
         else
             echo "  $APP_NAME $(setting MARKETING_VERSION) (build $(setting CURRENT_PROJECT_VERSION))  ->  $NEXT_VERSION (build $NEXT_BUILD)"
@@ -211,6 +216,7 @@ if [ "$FULL" = 1 ]; then
             if [ "$NOTARIZE" = 1 ]; then echo "  2. build, sign and notarize $DISPLAY_NAME.app and the dmg"; else echo "  2. build and sign $DISPLAY_NAME.app and the dmg (NOT notarized)"; fi
             echo "  3. commit and push to master, create the GitHub release $TAG on $REPO with the dmg"
             [ "$WINDOWS" = 1 ] && echo "  4. wait for GitHub Actions to build the Windows version and attach it to the release"
+            [ "$LINUX" = 1 ] && echo "     and the Linux package (the release does not stop when this one fails)"
             echo "  5. write the version in version.json and push it: only then does the Windows app offer the update (the Mac app already does, from step 3)"
         fi
     } >&2
@@ -372,6 +378,27 @@ After fixing it: gh workflow run release-windows.yml --repo $REPO -f tag=$tag   
     say "The Windows version is on the release"
 }
 
+# The Linux app looks for its package on the newest release by itself, version.json says nothing about it: a build that fails is told and
+# never stops the release of the others.
+wait_for_linux() { # <tag>
+    local tag="$1" run="" i later="gh workflow run release-linux.yml --repo $REPO -f tag=$1"
+    linux_is_there() { gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name' 2>/dev/null | grep -q "^$APP_NAME-.*-linux-amd64.deb$"; }
+    linux_run() { gh run list --repo "$REPO" --workflow release-linux.yml --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId' 2>/dev/null | head -1; }
+    if linux_is_there; then say "The Linux package is already on the release"; return 0; fi
+    say "Waiting for GitHub Actions to build the Linux package (a few minutes)"
+    run="$(linux_run)"
+    if [ -z "$run" ] && gh workflow run release-linux.yml --repo "$REPO" -f "tag=$tag" >&2; then
+        for i in $(seq 1 12); do
+            sleep 5
+            run="$(linux_run)"
+            [ -n "$run" ] && break
+        done
+    fi
+    [ -z "$run" ] || gh run watch "$run" --repo "$REPO" --interval 15 >/dev/null 2>&1 || true
+    if linux_is_there; then say "The Linux package is on the release"; return 0; fi
+    warn "there is no Linux package on $tag${run:+, see https://github.com/$REPO/actions/runs/$run}. To add it later: $later"
+}
+
 if [ "$PUBLISH" = 1 ]; then
     TAG="v$VERSION"
     if [ "${RESUME_RELEASE:-0}" = 0 ]; then
@@ -397,9 +424,11 @@ if [ "$PUBLISH" = 1 ]; then
             gh release create "$TAG" "$DMG" "$DMG.sha256" "$LATEST_DMG" --repo "$REPO" --target "$SHA" --title "$DISPLAY_NAME $VERSION" --notes-file "$NOTES"
         fi
         if [ "$WINDOWS" = 1 ]; then wait_for_windows "$TAG" "$SHA"; fi
+        [ -z "$WINDOWS_SKIPPED" ] || LINUX=0
         announce_release
+        if [ "$LINUX" = 1 ]; then wait_for_linux "$TAG"; fi
         say "Released: https://github.com/$REPO/releases/tag/$TAG"
-        [ -z "$WINDOWS_SKIPPED" ] || warn "macOS only, Windows was left out: $WINDOWS_SKIPPED. Once GitHub runs Actions again: scripts/release.sh current --yes"
+        [ -z "$WINDOWS_SKIPPED" ] || warn "macOS only, Windows and Linux were left out: $WINDOWS_SKIPPED. Once GitHub runs Actions again: scripts/release.sh current --yes"
         say "Always the newest version, for the website: https://github.com/$REPO/releases/latest/download/$APP_NAME.dmg"
     else
         say "Publishing $TAG on $REPO"

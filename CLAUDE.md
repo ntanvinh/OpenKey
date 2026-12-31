@@ -21,6 +21,7 @@ These are identifiers or file names that must not move, they are not the name of
 
 - release file names `VOpenKey-<version>.dmg` and `VOpenKey-<version>-Windows.zip` (`APP_NAME` in `scripts/common.sh`: no spaces, GitHub rewrites them), and `VOpenKey.dmg`, the same dmg without the version, which the website links to as `.../releases/latest/download/VOpenKey.dmg`; the app's updater looks for exactly `VOpenKey-<version>.dmg` (`VOK_RELEASE_FILE_NAME` in `AppInfo.h`)
 - `VOpenKey-Windows.zip`, the fixed-name copy of the newest Windows zip that `.github/workflows/release-windows.yml` attaches to every release; the README, the website and the `product.json` files link to `.../releases/latest/download/VOpenKey-Windows.zip`
+- `VOpenKey-<version>-linux-amd64.deb` and its fixed-name copy `VOpenKey-linux-amd64.deb`, which `.github/workflows/release-linux.yml` attaches to every release; the Linux app looks for exactly the first one
 - the bundle id `vn.io.lssoft.vopenkey`
 - the folder names `~/Library/Application Support/VOpenKey` and `~/Library/Logs/VOpenKey` (`VOK_DATA_DIR_NAME`), so the user's data stays where it is
 - the notarytool profile `VOpenKey-notary`
@@ -36,6 +37,9 @@ These are identifiers or file names that must not move, they are not the name of
 ## Windows ships with every release
 - The Windows app is released with the macOS app (`VOpenKey-<version>-Windows.zip`). Do not call it upstream-only or "unverified" in `README.md`, `marketing/positioning.md`, the `product.json` files or `Sources/OpenKey/win32/README.md`, and do not write "Mac" alone where the product is for both platforms.
 - When a platform claim changes, change those files in the same commit. `python3 scripts/check-product-docs.py` checks the Windows links, the platform lists and the descriptions; CI runs it in `.github/workflows/product-docs.yml` (when those files change).
+
+## Linux ships with every release
+- The Linux app (`Sources/OpenKey/linux`, a `.deb`) is released by `.github/workflows/release-linux.yml`. A Linux build that fails never stops the release of the others (`wait_for_linux` in `scripts/release.sh`). The platform lists, links and descriptions name macOS, Windows and Linux; `scripts/check-product-docs.py` checks them.
 
 ## Product description length
 - `description` in `marketing/website/product.json` is the page's meta description (search results cut it near 155 characters). Keep `description.en` and `description.vi` at 70-155 characters each, and keep the same text in `docs/vopenkey-ai/product.json`. `scripts/check-product-docs.py` enforces both rules; change both files in the same commit.

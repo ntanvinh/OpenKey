@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that the docs and product files agree that VOpenKey AI ships for macOS and Windows.
+"""Check that the docs and product files agree that VOpenKey AI ships for macOS, Windows and Linux.
 
 Usage: python3 scripts/check-product-docs.py [repo-root]
 
@@ -12,6 +12,7 @@ import re
 import sys
 
 WINDOWS_URL = "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-Windows.zip"
+LINUX_URL = "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-linux-amd64.deb"
 UPSTREAM_WINDOWS = "tuyenvm/OpenKey/tree/master/Sources/OpenKey/win32"
 WEBSITE_PRODUCT = "marketing/website/product.json"
 DOCS_PRODUCT = "docs/vopenkey-ai/product.json"
@@ -55,12 +56,15 @@ README = "README.md"
 text = read(README)
 must_contain(README, text, WINDOWS_URL)
 must_contain(README, text, "Sources/OpenKey/win32/README.md")
+must_contain(README, text, LINUX_URL)
+must_contain(README, text, "Sources/OpenKey/linux/README.md")
 expect(README, UPSTREAM_WINDOWS not in text,
        "links the Windows app to the upstream project; link to this app's VOpenKey-Windows.zip instead")
 
 POSITIONING = "marketing/positioning.md"
 text = read(POSITIONING)
 must_contain(POSITIONING, text, "VOpenKey-<version>-Windows.zip")
+must_contain(POSITIONING, text, "VOpenKey-<version>-linux-amd64.deb")
 must_not_match(POSITIONING, text, r"Windows[^\n]*unverified",
                "calls Windows unverified; state what is released instead")
 must_not_match(POSITIONING, text, r"upstream OpenKey Windows",
@@ -70,12 +74,14 @@ must_not_match(POSITIONING, text, r"upstream OpenKey Windows",
 WIN32_README = "Sources/OpenKey/win32/README.md"
 must_contain(WIN32_README, read(WIN32_README), "OpenKey64.exe")
 
-# The release workflow must attach the fixed-name zip that the links point to.
+# The release workflows must attach the fixed-name files that the links point to.
 RELEASE_WORKFLOW = ".github/workflows/release-windows.yml"
 must_contain(RELEASE_WORKFLOW, read(RELEASE_WORKFLOW), "VOpenKey-Windows.zip")
+LINUX_WORKFLOW = ".github/workflows/release-linux.yml"
+must_contain(LINUX_WORKFLOW, read(LINUX_WORKFLOW), "VOpenKey-linux-amd64.deb")
 
-# Every product file lists both platforms, links to the same Windows zip,
-# and, where it has descriptions, says Windows in both languages.
+# Every product file lists the three platforms, links to the same Windows zip and Linux package,
+# and, where it has descriptions, says Windows and Linux in both languages.
 for rel in ["marketing/product.json", "marketing/website/product.json", "docs/vopenkey-ai/product.json"]:
     try:
         data = json.loads(read(rel) or "{}")
@@ -83,17 +89,20 @@ for rel in ["marketing/product.json", "marketing/website/product.json", "docs/vo
         problems.append(f"{rel}: not valid JSON ({error})")
         continue
     platforms = data.get("platforms", [])
-    expect(rel, "macOS" in platforms and "Windows" in platforms,
-           f"platforms is {platforms}; it must list both macOS and Windows")
+    expect(rel, all(one in platforms for one in ("macOS", "Windows", "Linux")),
+           f"platforms is {platforms}; it must list macOS, Windows and Linux")
     links = data.get("links", {})
     expect(rel, links.get("windows") == WINDOWS_URL,
            f"links.windows is {links.get('windows')!r}; it must be the VOpenKey-Windows.zip link")
+    expect(rel, links.get("linux") == LINUX_URL,
+           f"links.linux is {links.get('linux')!r}; it must be the VOpenKey-linux-amd64.deb link")
     description = data.get("description")
     if isinstance(description, dict):
         for lang in ("en", "vi"):
             value = description.get(lang, "")
-            expect(rel, "Windows" in value,
-                   f"description.{lang} does not mention Windows")
+            for platform in ("Windows", "Linux"):
+                expect(rel, platform in value,
+                       f"description.{lang} does not mention {platform}")
             # The description is the page's meta description: search results cut it near 155.
             expect(rel, META_MIN <= len(value) <= META_MAX,
                    f"description.{lang} is {len(value)} characters; it must be {META_MIN}-{META_MAX}")

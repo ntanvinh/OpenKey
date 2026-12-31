@@ -44,6 +44,11 @@ std::string readFile(const std::wstring& path) {
     return content;
 }
 
+bool readFile(const std::wstring& path, std::string& content) {
+    content = readFile(path);
+    return !content.empty();
+}
+
 bool writeFile(const std::wstring& path, const std::string& content) {
     std::wstring temporary = path + L".tmp";
     HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);

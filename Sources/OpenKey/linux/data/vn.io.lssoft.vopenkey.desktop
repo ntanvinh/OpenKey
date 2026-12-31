@@ -1,0 +1,29 @@
+[Desktop Entry]
+Type=Application
+Name=VOpenKey AI
+GenericName=Vietnamese input method
+GenericName[vi]=Bộ gõ Tiếng Việt
+Comment=Type Vietnamese with word suggestions, snippets, a dictionary and an AI assistant
+Comment[vi]=Gõ tiếng Việt, có gợi ý từ, snippet, từ điển và trợ lý AI
+Exec=vopenkey
+Icon=vopenkey
+Terminal=false
+Categories=Utility;TextTools;
+Keywords=Vietnamese;Telex;VNI;IBus;input;tieng viet;go tieng viet;
+StartupWMClass=vopenkey
+Actions=dictionary;ai;snippets;
+
+[Desktop Action dictionary]
+Name=Dictionary
+Name[vi]=Tra từ điển
+Exec=vopenkey --dictionary
+
+[Desktop Action ai]
+Name=AI assistant
+Name[vi]=Mở trợ lý AI
+Exec=vopenkey --ai
+
+[Desktop Action snippets]
+Name=Snippets
+Name[vi]=Mở snippet
+Exec=vopenkey --snippets

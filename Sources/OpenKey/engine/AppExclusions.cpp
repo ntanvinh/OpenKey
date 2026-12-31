@@ -49,8 +49,10 @@ std::string normalizeName(const std::string& text) {
     }
     if (name == "." || name == "..")
         return std::string();
+#ifndef LINUX //programs have no extension there
     if (name.find('.') == std::string::npos)
         name += ".exe";
+#endif
     return name;
 }
 

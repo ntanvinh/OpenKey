@@ -18,6 +18,7 @@ std::wstring subFolder(const wchar_t* name);
 
 /// The whole file, empty when it cannot be read.
 std::string readFile(const std::wstring& path);
+bool readFile(const std::wstring& path, std::string& content);     // false when there is nothing to read
 /// Replaces the file in one step (written to a temporary file first). %APPDATA% belongs to this user, so the file does too.
 bool writeFile(const std::wstring& path, const std::string& content);
 

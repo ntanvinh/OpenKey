@@ -5,7 +5,8 @@
   "kind": "app",
   "platforms": [
     "macOS",
-    "Windows"
+    "Windows",
+    "Linux"
   ],
   "name": {
     "en": "VOpenKey AI",
@@ -16,8 +17,8 @@
     "vi": "Gõ tiếng Việt, lỡ tay vẫn sửa được."
   },
   "description": {
-    "en": "Vietnamese input for Mac and Windows that recovers words changed by typing, plus snippet shortcuts and an optional AI assistant in any app.",
-    "vi": "Bộ gõ tiếng Việt trên Mac và Windows giúp bạn khôi phục từ bị đổi nhầm, cùng snippet và trợ lý AI tùy chọn để viết nhanh trong nhiều ứng dụng."
+    "en": "Vietnamese input for Mac, Windows and Linux that recovers words changed by typing, plus snippet shortcuts and an optional AI assistant in any app.",
+    "vi": "Bộ gõ tiếng Việt trên Mac, Windows và Linux giúp bạn khôi phục từ bị đổi nhầm, cùng snippet và trợ lý AI tùy chọn để viết nhanh trong nhiều ứng dụng."
   },
   "seo": {
     "keywords": {
@@ -70,8 +71,8 @@
         "vi": "Chạy AI ngay trên máy Mac"
       },
       "description": {
-        "en": "Check whether your Mac can handle a local model and get help installing and connecting it. With a local model, your prompt stays on your computer.",
-        "vi": "Kiểm tra máy Mac có chạy được mô hình AI cục bộ hay không, rồi được hướng dẫn cài đặt và kết nối. Khi dùng mô hình cục bộ, nội dung bạn nhập vẫn nằm trên máy."
+        "en": "Check whether your Mac or Linux PC can handle a local model and get help installing and connecting it. With a local model, your prompt stays on your computer.",
+        "vi": "Kiểm tra máy Mac hoặc máy Linux có chạy được mô hình AI cục bộ hay không, rồi được hướng dẫn cài đặt và kết nối. Khi dùng mô hình cục bộ, nội dung bạn nhập vẫn nằm trên máy."
       }
     },
     {
@@ -223,7 +224,7 @@
     "website": "#",
     "macos": "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey.dmg",
     "windows": "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-Windows.zip",
-    "linux": "#",
+    "linux": "https://github.com/ntanvinh/OpenKey/releases/latest/download/VOpenKey-linux-amd64.deb",
     "privacyPolicy": "/privacy"
   }
 }

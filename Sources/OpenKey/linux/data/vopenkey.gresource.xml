@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gresources>
+  <gresource prefix="/vn/io/lssoft/vopenkey">
+    <file alias="vopenkey.png">icons/vopenkey.png</file>
+    <file alias="vopenkey-vi.png">icons/vopenkey-vi.png</file>
+    <file alias="vopenkey-en.png">icons/vopenkey-en.png</file>
+    <file alias="vopenkey-vi-white.png">icons/vopenkey-vi-white.png</file>
+    <file alias="vopenkey-en-white.png">icons/vopenkey-en-white.png</file>
+    <file alias="dictionaries-readme.txt">dictionaries-readme.txt</file>
+    <file alias="vi-base.txt" compressed="true">dictionaries/vi-base.txt</file>
+    <file alias="vi-wiktionary.txt" compressed="true">dictionaries/vi-wiktionary.txt</file>
+    <file alias="vi-macros.txt">dictionaries/vi-macros.txt</file>
+    <file alias="catalog.json">dictionaries/catalog.json</file>
+    <file alias="default-snippets.json">snippets/default-snippets.json</file>
+    <file alias="ai-presets.json">ai/ai-presets.json</file>
+    <file alias="local-models.json">ai/local-models.json</file>
+    <file alias="donation-qr.bmp">donation/donation-qr.bmp</file>
+  </gresource>
+</gresources>

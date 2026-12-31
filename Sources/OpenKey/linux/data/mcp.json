@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "vopenkey-ai",
+  "name": "VOpenKey AI",
+  "mentionHandle": "vopenkey-ai",
+  "serverKey": "vopenkey_ai",
+  "version": "1.0.0",
+  "category": "productivity",
+  "description": "Vietnamese input method for Linux (Telex/VNI) with AI writing assistant, snippets, and dictionary.",
+  "scope": "public",
+  "transport": "stdio",
+  "command": "vopenkey",
+  "args": [
+    "--mcp"
+  ],
+  "processNames": [
+    "vopenkey"
+  ],
+  "writablePreferences": [
+    "Language",
+    "InputType",
+    "CodeTable",
+    "ModernOrthography",
+    "QuickTelex",
+    "SpellingCheck",
+    "GrayIcon",
+    "SmartSwitch"
+  ]
+}

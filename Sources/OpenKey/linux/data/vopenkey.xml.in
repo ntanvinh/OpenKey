@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component>
+  <name>vn.io.lssoft.VOpenKey</name>
+  <description>VOpenKey AI</description>
+  <exec>@CMAKE_INSTALL_FULL_BINDIR@/vopenkey --ibus</exec>
+  <version>@VOK_VERSION@</version>
+  <author>LSSoft</author>
+  <license>GPL</license>
+  <homepage>https://github.com/ntanvinh/OpenKey</homepage>
+  <textdomain>vopenkey</textdomain>
+  <engines>
+    <engine>
+      <name>vopenkey</name>
+      <longname>VOpenKey AI</longname>
+      <description>Bộ gõ Tiếng Việt</description>
+      <language>vi</language>
+      <license>GPL</license>
+      <author>LSSoft</author>
+      <icon>vopenkey</icon>
+      <layout>default</layout>
+      <symbol>V</symbol>
+      <rank>99</rank>
+    </engine>
+  </engines>
+</component>
